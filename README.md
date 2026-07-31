@@ -4,7 +4,7 @@ Prototype CLI harness for driving one real Kitty terminal renderer.
 
 It starts one managed Kitty **panel** terminal, sends text/key operations to it, exports screen text/ANSI, captures pixels through macOS `screencapture`, and cleans up.
 
-By default, the panel is kept live in WindowServer with only a 1px sliver on the right edge of the main display. This avoids hidden/minimized lazy-rendering while avoiding normal focus/flicker behavior.
+By default, the panel is hidden during normal operation. When taking a screenshot, `kitty-use` recalculates the current display size, measures the panel's actual macOS window offset, moves the panel so only a 1×1 pixel corner is on-screen at the bottom-right, briefly shows it to force fresh rendering, captures it, then hides it again.
 
 ## Requirements
 
@@ -27,7 +27,7 @@ uv run kitty-use doctor
 
 ## Daemon workflow
 
-Start one managed Kitty panel. By default this loads your normal Kitty config and positions the panel as a 1px right-edge sliver:
+Start one managed Kitty panel. By default this loads your normal Kitty config and hides the panel after launch:
 
 ```sh
 uv run kitty-use start --cols 100 --rows 30
@@ -52,7 +52,7 @@ uv run kitty-use send "nvim example.txt{enter}"
 uv run kitty-use send "iThis sentence was typed by the kitty-use harness."
 ```
 
-Capture artifacts:
+Capture artifacts. `screenshot` briefly shows a 1×1 bottom-right panel corner, captures, then hides it again:
 
 ```sh
 uv run kitty-use screenshot              # ./screen.png
@@ -106,12 +106,6 @@ Common key tokens:
 {ctrl+c} {ctrl+d} {alt+x}
 ```
 
-A small sleep can be embedded when needed:
-
-```sh
-uv run kitty-use send "make test{enter}{sleep:1.5}{ctrl+c}"
-```
-
 ## Commands
 
 ```text
@@ -131,9 +125,9 @@ kitty-use debug-ls [-o FILE]
 - Users do not pass Kitty window ids manually.
 - There is one global daemon/panel instance per user.
 - Default backend is `panel`: `kitten panel --edge=none --layer=overlay --focus-policy=not-allowed`.
-- Default placement leaves a 1px live sliver on the right edge.
+- Default operation keeps the panel hidden. Screenshots briefly expose a measured 1×1 bottom-right pixel to force fresh rendering.
 - Default config mode is `user`: Kitty loads its normal config files, such as `~/.config/kitty/kitty.conf`.
 - Use `--isolated` to run with `--config NONE`.
-- `screenshot` uses macOS `screencapture -l <platform_window_id>` because the panel remains live-rendered.
-- Fully hidden/minimized windows can produce blank/stale pixels on macOS; the sliver strategy avoids that.
+- `screenshot` uses macOS `screencapture -l <platform_window_id>` after measuring the current panel offset and temporarily showing the panel at the current display's bottom-right 1×1 position.
+- Fully hidden/minimized windows can produce blank/stale pixels on macOS; the brief show/capture/hide strategy avoids that while minimizing exposure.
 - This is daemon mode only. A deterministic tape/script mode can be layered on later.
