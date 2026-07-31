@@ -13,7 +13,12 @@ from typing import Any, Literal
 
 APP_NAME = "kitty-use"
 DEFAULT_TARGET_TITLE = "kitty-use-target"
+DEFAULT_START_TIMEOUT = 5.0
 DEFAULT_WAIT_SECONDS = 0.35
+DEFAULT_SEND_SEGMENT_DELAY = 0.02
+DEFAULT_PANEL_SLIVER_PX = 1
+DEFAULT_PANEL_TOP = 120
+DEFAULT_VISIBLE_PANEL_LEFT = 120
 
 SegmentKind = Literal["text", "key", "sleep"]
 Segment = tuple[SegmentKind, str]
@@ -50,23 +55,23 @@ class CliError(RuntimeError):
     pass
 
 
-def default_runtime_dir() -> Path:
+def runtime_dir() -> Path:
     xdg = os.environ.get("XDG_RUNTIME_DIR")
     if xdg:
         return Path(xdg) / APP_NAME
     return Path("/tmp") / f"{APP_NAME}-{os.getuid()}"
 
 
-def state_path(runtime_dir: Path) -> Path:
-    return runtime_dir / "state.json"
+def state_path() -> Path:
+    return runtime_dir() / "state.json"
 
 
-def socket_path(runtime_dir: Path) -> Path:
-    return runtime_dir / "kitty.sock"
+def socket_path() -> Path:
+    return runtime_dir() / "kitty.sock"
 
 
-def load_state(runtime_dir: Path) -> dict[str, Any]:
-    path = state_path(runtime_dir)
+def load_state() -> dict[str, Any]:
+    path = state_path()
     if not path.exists():
         return {}
     try:
@@ -75,13 +80,13 @@ def load_state(runtime_dir: Path) -> dict[str, Any]:
         raise CliError(f"Cannot read harness state from {path}: {exc}") from exc
 
 
-def save_state(runtime_dir: Path, state: dict[str, Any]) -> None:
-    runtime_dir.mkdir(parents=True, exist_ok=True)
-    state_path(runtime_dir).write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
+def save_state(state: dict[str, Any]) -> None:
+    runtime_dir().mkdir(parents=True, exist_ok=True)
+    state_path().write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
 
 
-def remove_state(runtime_dir: Path) -> None:
-    path = state_path(runtime_dir)
+def remove_state() -> None:
+    path = state_path()
     if path.exists():
         path.unlink()
 
@@ -123,8 +128,8 @@ def kitty_to(socket: str, args: list[str], *, check: bool = True) -> subprocess.
     return run_command(["kitten", "@", "--to", socket, *args], check=check)
 
 
-def wait_for_kitty(socket: str, timeout: float) -> None:
-    deadline = time.monotonic() + timeout
+def wait_for_kitty(socket: str) -> None:
+    deadline = time.monotonic() + DEFAULT_START_TIMEOUT
     last_error = ""
     while time.monotonic() < deadline:
         result = kitty_to(socket, ["ls"], check=False)
@@ -132,7 +137,7 @@ def wait_for_kitty(socket: str, timeout: float) -> None:
             return
         last_error = result.stderr.strip() or result.stdout.strip()
         time.sleep(0.1)
-    raise CliError(f"Kitty did not become controllable within {timeout:.1f}s. Last error: {last_error}")
+    raise CliError(f"Kitty did not become controllable within {DEFAULT_START_TIMEOUT:.1f}s. Last error: {last_error}")
 
 
 def load_kitty_tree(socket: str) -> list[dict[str, Any]]:
@@ -191,15 +196,14 @@ def controller_running(state: dict[str, Any]) -> bool:
     return kitty_to(socket, ["ls"], check=False).returncode == 0
 
 
-def require_daemon_state(args: argparse.Namespace) -> dict[str, Any]:
-    runtime_dir = Path(args.runtime_dir)
-    state = load_state(runtime_dir)
+def require_daemon_state() -> dict[str, Any]:
+    state = load_state()
     if not controller_running(state):
         raise CliError("No running kitty-use daemon. Run `kitty-use start` first.")
     state = refresh_target_metadata(state)
     if not state.get("target_exists"):
-        raise CliError("No managed target Kitty window. Run `kitty-use start` again.")
-    save_state(runtime_dir, state)
+        raise CliError("No managed Kitty panel. Run `kitty-use start --restart`.")
+    save_state(state)
     return state
 
 
@@ -246,16 +250,11 @@ def main_display_bounds() -> tuple[int, int, int, int]:
     )
 
 
-def default_panel_position(args: argparse.Namespace) -> tuple[int, int]:
-    if args.margin_left is not None:
-        left = args.margin_left
-    elif args.visible:
-        left = 120
-    else:
-        display_x, _, display_width, _ = main_display_bounds()
-        left = display_x + display_width - max(1, args.sliver_px)
-    top = args.margin_top
-    return left, top
+def default_panel_position(*, visible: bool) -> tuple[int, int]:
+    if visible:
+        return (DEFAULT_VISIBLE_PANEL_LEFT, DEFAULT_PANEL_TOP)
+    display_x, _, display_width, _ = main_display_bounds()
+    return (display_x + display_width - DEFAULT_PANEL_SLIVER_PX, DEFAULT_PANEL_TOP)
 
 
 def socket_file_from_address(address: str) -> Path | None:
@@ -265,19 +264,6 @@ def socket_file_from_address(address: str) -> Path | None:
     if path.startswith("@"):
         return None
     return Path(path)
-
-
-def set_target_visibility(state: dict[str, Any], *, visible: bool) -> dict[str, Any]:
-    socket = state.get("socket")
-    target_id = state.get("target_window_id")
-    if not isinstance(socket, str) or not isinstance(target_id, int):
-        return state
-    action = "show" if visible else "hide"
-    result = kitty_to(socket, ["resize-os-window", "--match", f"id:{target_id}", "--action", action], check=False)
-    if result.returncode == 0:
-        state["target_visible"] = visible
-        state["last_visibility_change_at"] = time.time()
-    return state
 
 
 def sortable_window_time(window: dict[str, Any]) -> int:
@@ -310,10 +296,9 @@ def find_initial_target_window(socket: str) -> int:
 def start_panel_terminal(args: argparse.Namespace) -> dict[str, Any]:
     require_tool("kitten")
 
-    runtime_dir = Path(args.runtime_dir)
-    runtime_dir.mkdir(parents=True, exist_ok=True)
-    socket = normalize_socket(str(socket_path(runtime_dir)))
-    log_path = runtime_dir / "kitty-panel.log"
+    runtime_dir().mkdir(parents=True, exist_ok=True)
+    socket = normalize_socket(str(socket_path()))
+    log_path = runtime_dir() / "kitty-panel.log"
 
     existing = kitty_to(socket, ["ls"], check=False)
     if existing.returncode == 0:
@@ -323,13 +308,13 @@ def start_panel_terminal(args: argparse.Namespace) -> dict[str, Any]:
     if socket_file is not None and socket_file.exists():
         socket_file.unlink()
 
-    margin_left, margin_top = default_panel_position(args)
+    margin_left, margin_top = default_panel_position(visible=args.visible)
     command = [
         "kitten",
         "panel",
         "--edge=none",
         "--layer=overlay",
-        "--focus-policy=not-allowed" if not args.focus else "--focus-policy=on-demand",
+        "--focus-policy=not-allowed",
         f"--lines={args.rows}",
         f"--columns={args.cols}",
         f"--margin-left={margin_left}",
@@ -342,8 +327,6 @@ def start_panel_terminal(args: argparse.Namespace) -> dict[str, Any]:
         command.extend(["--config", args.config])
     elif args.isolated:
         command.extend(["--config", "NONE"])
-    if args.font_size is not None:
-        command.extend(["-o", f"font_size={args.font_size}"])
     command.append(args.shell)
 
     log_file = log_path.open("ab")
@@ -356,41 +339,34 @@ def start_panel_terminal(args: argparse.Namespace) -> dict[str, Any]:
         start_new_session=True,
     )
 
-    wait_for_kitty(socket, args.timeout)
+    wait_for_kitty(socket)
     target_window_id = find_initial_target_window(socket)
     state: dict[str, Any] = {
         "pid": process.pid,
         "socket": socket,
-        "runtime_dir": str(runtime_dir),
+        "runtime_dir": str(runtime_dir()),
         "log_path": str(log_path),
-        "controller_started_at": time.time(),
-        "controller_running": True,
-        "controller_already_running": False,
+        "started_at": time.time(),
         "backend": "panel",
-        "single_terminal": True,
         "config_mode": "explicit" if args.config else "isolated" if args.isolated else "user",
         "config": args.config,
         "target_window_id": target_window_id,
-        "target_title": args.title,
         "target_cwd": str(Path(args.cwd).resolve()),
         "target_shell": args.shell,
-        "target_started_at": time.time(),
         "cols": args.cols,
         "rows": args.rows,
         "margin_left": margin_left,
         "margin_top": margin_top,
-        "sliver_px": args.sliver_px,
-        "target_visible": True,
-        "target_focus_requested": args.focus,
+        "sliver_px": DEFAULT_PANEL_SLIVER_PX,
+        "visible_mode": args.visible,
     }
 
-    time.sleep(args.settle)
-    return refresh_target_metadata(state, timeout=args.timeout)
+    time.sleep(DEFAULT_WAIT_SECONDS)
+    return refresh_target_metadata(state, timeout=DEFAULT_START_TIMEOUT)
 
 
 def start_daemon(args: argparse.Namespace) -> None:
-    runtime_dir = Path(args.runtime_dir)
-    state = load_state(runtime_dir)
+    state = load_state()
 
     if args.restart and controller_running(state):
         stop_daemon(args, quiet=True)
@@ -398,21 +374,20 @@ def start_daemon(args: argparse.Namespace) -> None:
 
     if controller_running(state):
         state = refresh_target_metadata(state)
-        if state.get("target_exists") and not args.replace_target:
-            save_state(runtime_dir, state)
+        if state.get("target_exists"):
+            save_state(state)
             print(json.dumps(public_status(state), indent=2, sort_keys=True))
             return
         stop_daemon(args, quiet=True)
 
     state = start_panel_terminal(args)
-    save_state(runtime_dir, state)
+    save_state(state)
     print(json.dumps(public_status(state), indent=2, sort_keys=True))
 
 
-def stop_daemon(args: argparse.Namespace, *, quiet: bool = False) -> None:
-    runtime_dir = Path(args.runtime_dir)
-    state = load_state(runtime_dir)
-    socket = state.get("socket") or normalize_socket(str(socket_path(runtime_dir)))
+def stop_daemon(_args: argparse.Namespace, *, quiet: bool = False) -> None:
+    state = load_state()
+    socket = state.get("socket") or normalize_socket(str(socket_path()))
 
     if isinstance(socket, str):
         target_id = state.get("target_window_id")
@@ -429,49 +404,39 @@ def stop_daemon(args: argparse.Namespace, *, quiet: bool = False) -> None:
         except PermissionError as exc:
             raise CliError(f"Cannot terminate saved kitty PID {pid}: {exc}") from exc
 
-    remove_state(runtime_dir)
+    remove_state()
     if not quiet:
         print(f"stopped {socket}")
 
 
 def public_status(state: dict[str, Any]) -> dict[str, Any]:
     keys = [
-        "controller_running",
+        "backend",
         "socket",
         "pid",
         "target_exists",
         "target_window_id",
         "platform_window_id",
-        "target_title",
         "target_cwd",
         "target_shell",
         "target_columns",
         "target_lines",
         "cols",
         "rows",
-        "runtime_dir",
-        "log_path",
-        "target_visible",
-        "target_focus_requested",
         "config_mode",
         "config",
-        "backend",
-        "margin_left",
-        "margin_top",
-        "sliver_px",
+        "visible_mode",
     ]
     return {key: state.get(key) for key in keys if key in state}
 
 
-def status(args: argparse.Namespace) -> None:
-    runtime_dir = Path(args.runtime_dir)
-    state = load_state(runtime_dir)
+def status(_args: argparse.Namespace) -> None:
+    state = load_state()
     if controller_running(state):
-        state["controller_running"] = True
         state = refresh_target_metadata(state)
-        save_state(runtime_dir, state)
+        save_state(state)
     else:
-        state = {**state, "controller_running": False, "target_exists": False}
+        state = {**state, "target_exists": False}
     print(json.dumps(public_status(state), indent=2, sort_keys=True))
 
 
@@ -534,10 +499,10 @@ def normalize_key(key: str) -> str:
 
 
 def send(args: argparse.Namespace) -> None:
-    state = require_daemon_state(args)
+    state = require_daemon_state()
     socket = state["socket"]
     match = f"id:{state['target_window_id']}"
-    script = sys.stdin.read() if args.stdin else " ".join(args.script)
+    script = " ".join(args.script)
     if not script:
         return
 
@@ -557,29 +522,28 @@ def send(args: argparse.Namespace) -> None:
             except ValueError as exc:
                 raise CliError(f"Invalid sleep duration: {value!r}") from exc
             time.sleep(seconds)
-        time.sleep(args.settle)
+        time.sleep(DEFAULT_SEND_SEGMENT_DELAY)
 
 
-def output_path(output_dir: str, filename: str) -> Path:
-    path = Path(output_dir).expanduser()
-    path.mkdir(parents=True, exist_ok=True)
-    return path / filename
+def output_file(value: str | None, default_name: str) -> Path:
+    path = Path(value or default_name).expanduser()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 def write_text_snapshot(args: argparse.Namespace, *, ansi: bool) -> None:
-    state = require_daemon_state(args)
+    state = require_daemon_state()
     socket = state["socket"]
     match = f"id:{state['target_window_id']}"
     command = ["get-text", "--match", match, "--extent", args.extent]
     if ansi:
         command.append("--ansi")
-    if args.add_cursor:
+    if args.cursor:
         command.append("--add-cursor")
-    if args.add_wrap_markers:
+    if args.preserve_wraps:
         command.append("--add-wrap-markers")
     result = kitty_to(socket, command)
-    filename = args.filename or ("screen.ansi" if ansi else "screen.txt")
-    path = output_path(args.output_dir, filename)
+    path = output_file(args.output, "screen.ansi" if ansi else "screen.txt")
     path.write_text(result.stdout)
     print(path)
 
@@ -597,67 +561,37 @@ def screenshot(args: argparse.Namespace) -> None:
         raise CliError("Prototype screenshot backend currently supports macOS screencapture only")
     require_tool("screencapture")
 
-    runtime_dir = Path(args.runtime_dir)
-    state = require_daemon_state(args)
-    is_panel = state.get("backend") == "panel"
-    was_visible = bool(state.get("target_visible"))
-    if not is_panel and not was_visible:
-        state = set_target_visibility(state, visible=True)
-        time.sleep(args.settle)
-    state = refresh_target_metadata(state, timeout=args.timeout)
-    save_state(runtime_dir, state)
+    state = refresh_target_metadata(require_daemon_state(), timeout=DEFAULT_START_TIMEOUT)
+    save_state(state)
 
     platform_window_id = state.get("platform_window_id")
     if not isinstance(platform_window_id, int):
-        raise CliError("Cannot find platform_window_id for managed Kitty target window")
+        raise CliError("Cannot find platform_window_id for managed Kitty panel")
 
-    path = output_path(args.output_dir, args.filename or "screen.png")
+    path = output_file(args.output, "screen.png")
     try:
         run_command(["screencapture", "-x", "-l", str(platform_window_id), str(path)])
     except CliError as exc:
         raise CliError(
             "screencapture failed. On macOS this usually means Screen Recording permission is missing, "
-            "the session has no capturable display, or the Kitty window is not visible. "
+            "the session has no capturable display, or the Kitty panel is not live-rendered. "
             f"Tried platform_window_id={platform_window_id}."
         ) from exc
-    finally:
-        if not is_panel and not was_visible and not args.keep_visible:
-            state = set_target_visibility(state, visible=False)
-            save_state(runtime_dir, state)
     print(path)
 
 
-def show_target(args: argparse.Namespace) -> None:
-    runtime_dir = Path(args.runtime_dir)
-    state = require_daemon_state(args)
-    state = set_target_visibility(state, visible=True)
-    state = refresh_target_metadata(state, timeout=args.timeout)
-    save_state(runtime_dir, state)
-    print(json.dumps(public_status(state), indent=2, sort_keys=True))
-
-
-def hide_target(args: argparse.Namespace) -> None:
-    runtime_dir = Path(args.runtime_dir)
-    state = require_daemon_state(args)
-    state = set_target_visibility(state, visible=False)
-    state = refresh_target_metadata(state, timeout=args.timeout)
-    save_state(runtime_dir, state)
-    print(json.dumps(public_status(state), indent=2, sort_keys=True))
-
-
-def list_windows(args: argparse.Namespace) -> None:
-    state = require_daemon_state(args)
+def debug_ls(args: argparse.Namespace) -> None:
+    state = require_daemon_state()
     result = kitty_to(state["socket"], ["ls"])
     if args.output:
-        path = Path(args.output)
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path = output_file(args.output, "kitty-ls.json")
         path.write_text(result.stdout)
         print(path)
     else:
         print(result.stdout, end="")
 
 
-def doctor(args: argparse.Namespace) -> None:
+def doctor(_args: argparse.Namespace) -> None:
     rows = []
     for name in ["kitty", "kitten", "screencapture"]:
         rows.append({"tool": name, "path": shutil.which(name), "required": name != "screencapture"})
@@ -667,17 +601,14 @@ def doctor(args: argparse.Namespace) -> None:
         raise CliError(f"Missing required tools: {', '.join(missing)}")
 
 
-def add_common(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--runtime-dir", default=str(default_runtime_dir()), help="Directory for socket/state/log files")
-    parser.add_argument("--timeout", type=float, default=5.0, help="Seconds to wait for Kitty remote control")
-    parser.add_argument("--config", help="Optional kitty.conf to load; default is Kitty's normal user config search")
-    parser.add_argument("--isolated", action="store_true", help="Use --config NONE instead of Kitty's normal user config")
-    parser.add_argument("--font-size", type=float, help="Optional Kitty font_size override")
+def add_start_config_args(parser: argparse.ArgumentParser) -> None:
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--config", help="Optional kitty.conf to load; default is Kitty's normal user config search")
+    group.add_argument("--isolated", action="store_true", help="Use --config NONE instead of Kitty's normal user config")
 
 
-def add_output_args(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("-o", "--output-dir", default=".", help="Directory for the written artifact; defaults to cwd")
-    parser.add_argument("--filename", help="Override artifact filename")
+def add_output_arg(parser: argparse.ArgumentParser, default_name: str) -> None:
+    parser.add_argument("-o", "--output", help=f"Output file; defaults to ./{default_name}")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -685,77 +616,50 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command_name", required=True)
 
     p = sub.add_parser("doctor", help="Check local harness prerequisites")
-    add_common(p)
     p.set_defaults(func=doctor)
 
     p = sub.add_parser("start", help="Start one panel-backed managed Kitty terminal")
-    add_common(p)
-    p.add_argument("--title", default=DEFAULT_TARGET_TITLE, help="Managed target Kitty window title")
+    add_start_config_args(p)
+    p.add_argument("--restart", action="store_true", help="Stop any existing daemon state before starting")
     p.add_argument("--cwd", default=".", help="Working directory for the managed shell")
     p.add_argument("--shell", default=default_shell(), help="Shell/program to start in the managed terminal")
-    p.add_argument("--cols", type=int, default=100, help="Managed OS window width in terminal cells")
-    p.add_argument("--rows", type=int, default=30, help="Managed OS window height in terminal cells")
-    p.add_argument("--settle", type=float, default=DEFAULT_WAIT_SECONDS, help="Seconds to wait after launching target")
-    p.add_argument("--visible", action="store_true", help="Place the panel visibly at --margin-left/--margin-top, defaulting to 120x120")
-    p.add_argument("--focus", action="store_true", help="Use panel focus-policy=on-demand instead of not-allowed")
-    p.add_argument("--sliver-px", type=int, default=1, help="Pixels left visible on the right edge when --visible is not set")
-    p.add_argument("--margin-left", type=int, help="Panel left margin/position in pixels; default is display_width - sliver_px")
-    p.add_argument("--margin-top", type=int, default=120, help="Panel top margin/position in pixels")
-    p.add_argument("--restart", action="store_true", help="Stop any existing daemon state before starting")
-    p.add_argument("--replace-target", action="store_true", help="Launch a fresh target if the controller already exists")
+    p.add_argument("--cols", type=int, default=100, help="Managed terminal width in cells")
+    p.add_argument("--rows", type=int, default=30, help="Managed terminal height in cells")
+    p.add_argument("--visible", action="store_true", help="Place the panel visibly near the top-left for human inspection")
     p.set_defaults(func=start_daemon)
 
     p = sub.add_parser("stop", help="Close managed panel/process")
-    add_common(p)
     p.set_defaults(func=stop_daemon)
 
     p = sub.add_parser("status", help="Print daemon state")
-    add_common(p)
     p.set_defaults(func=status)
 
     p = sub.add_parser("send", help="Send text with {special} key tokens to the managed terminal")
-    add_common(p)
     p.add_argument("--literal", action="store_true", help="Do not parse {special} key tokens")
-    p.add_argument("--stdin", action="store_true", help="Read send script from stdin")
-    p.add_argument("--settle", type=float, default=0.02, help="Delay after each text/key segment")
-    p.add_argument("script", nargs="*", help="Text/script to send, e.g. 'nvim file{enter}'")
+    p.add_argument("script", nargs="+", help="Text/script to send, e.g. 'nvim file{enter}'")
     p.set_defaults(func=send)
 
     p = sub.add_parser("screenshot", help="Capture managed panel pixels to screen.png")
-    add_common(p)
-    add_output_args(p)
-    p.add_argument("--settle", type=float, default=DEFAULT_WAIT_SECONDS, help="Legacy delay if a non-panel target must be shown")
-    p.add_argument("--keep-visible", action="store_true", help="Legacy option for non-panel targets")
+    add_output_arg(p, "screen.png")
     p.set_defaults(func=screenshot)
 
-    p = sub.add_parser("show", help="Show the managed terminal window")
-    add_common(p)
-    p.set_defaults(func=show_target)
-
-    p = sub.add_parser("hide", help="Hide the managed terminal window")
-    add_common(p)
-    p.set_defaults(func=hide_target)
-
     p = sub.add_parser("get-text", help="Export managed terminal plain text to screen.txt")
-    add_common(p)
-    add_output_args(p)
+    add_output_arg(p, "screen.txt")
     p.add_argument("--extent", default="screen", help="Kitty get-text extent")
-    p.add_argument("--add-cursor", action="store_true")
-    p.add_argument("--add-wrap-markers", action="store_true")
+    p.add_argument("--cursor", action="store_true", help="Append ANSI cursor position/style information")
+    p.add_argument("--preserve-wraps", action="store_true", help="Preserve visual wraps with carriage return markers")
     p.set_defaults(func=get_text)
 
     p = sub.add_parser("get-ansi", help="Export managed terminal ANSI text to screen.ansi")
-    add_common(p)
-    add_output_args(p)
+    add_output_arg(p, "screen.ansi")
     p.add_argument("--extent", default="screen", help="Kitty get-text extent")
-    p.add_argument("--add-cursor", action="store_true")
-    p.add_argument("--add-wrap-markers", action="store_true")
+    p.add_argument("--cursor", action="store_true", help="Append ANSI cursor position/style information")
+    p.add_argument("--preserve-wraps", action="store_true", help="Preserve visual wraps with carriage return markers")
     p.set_defaults(func=get_ansi)
 
-    p = sub.add_parser("ls", help="Debug: print raw kitten @ ls JSON")
-    add_common(p)
-    p.add_argument("--output")
-    p.set_defaults(func=list_windows)
+    p = sub.add_parser("debug-ls", help="Debug: print raw kitten @ ls JSON")
+    add_output_arg(p, "kitty-ls.json")
+    p.set_defaults(func=debug_ls)
 
     return parser
 
