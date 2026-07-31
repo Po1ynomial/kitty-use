@@ -12,6 +12,9 @@ from pathlib import Path
 from typing import Any, Literal
 
 APP_NAME = "kitty-use"
+STATE_SCHEMA_VERSION = 1
+EXPECTED_RUNTIME_FILES = {"state.json", "kitty.sock", "kitty-panel.log"}
+VALID_CONFIG_MODES = {"user", "isolated", "explicit"}
 DEFAULT_TARGET_TITLE = "kitty-use-target"
 DEFAULT_START_TIMEOUT = 5.0
 DEFAULT_WAIT_SECONDS = 0.35
@@ -58,10 +61,12 @@ class CliError(RuntimeError):
 
 
 def runtime_dir() -> Path:
-    xdg = os.environ.get("XDG_RUNTIME_DIR")
-    if xdg:
-        return Path(xdg) / APP_NAME
-    return Path("/tmp") / f"{APP_NAME}-{os.getuid()}"
+    xdg_runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if xdg_runtime:
+        return Path(xdg_runtime).expanduser() / APP_NAME
+    xdg_state = os.environ.get("XDG_STATE_HOME")
+    state_home = Path(xdg_state).expanduser() if xdg_state else Path.home() / ".local" / "state"
+    return state_home / APP_NAME / "runtime"
 
 
 def state_path() -> Path:
@@ -72,25 +77,98 @@ def socket_path() -> Path:
     return runtime_dir() / "kitty.sock"
 
 
+def is_plain_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def validate_state_schema(state: Any, path: Path | None = None) -> dict[str, Any]:
+    location = f" in {path}" if path else ""
+    if not isinstance(state, dict):
+        raise CliError(f"Invalid kitty-use state{location}: expected a JSON object")
+    if not state:
+        return {}
+
+    errors: list[str] = []
+
+    def require(key: str, predicate: Any, description: str) -> None:
+        value = state.get(key)
+        if not predicate(value):
+            errors.append(f"{key}: expected {description}")
+
+    def optional(key: str, predicate: Any, description: str) -> None:
+        if key in state and not predicate(state.get(key)):
+            errors.append(f"{key}: expected {description}")
+
+    require("schema_version", lambda value: value == STATE_SCHEMA_VERSION, str(STATE_SCHEMA_VERSION))
+    require("pid", is_plain_int, "integer")
+    require("socket", lambda value: isinstance(value, str) and bool(value), "non-empty string")
+    require("runtime_dir", lambda value: isinstance(value, str) and bool(value), "non-empty string")
+    require("log_path", lambda value: isinstance(value, str) and bool(value), "non-empty string")
+    require("started_at", is_number, "number")
+    require("backend", lambda value: value == "panel", "'panel'")
+    require("config_mode", lambda value: value in VALID_CONFIG_MODES, "'user', 'isolated', or 'explicit'")
+    require("target_window_id", is_plain_int, "integer")
+    require("target_cwd", lambda value: isinstance(value, str) and bool(value), "non-empty string")
+    require("target_shell", lambda value: isinstance(value, str) and bool(value), "non-empty string")
+    require("cols", is_plain_int, "integer")
+    require("rows", is_plain_int, "integer")
+    require("margin_left", is_plain_int, "integer")
+    require("margin_top", is_plain_int, "integer")
+    require("sliver_px", is_plain_int, "integer")
+    require("visible_mode", lambda value: isinstance(value, bool), "boolean")
+
+    optional("config", lambda value: value is None or isinstance(value, str), "string or null")
+    optional("target_exists", lambda value: isinstance(value, bool), "boolean")
+    optional("platform_window_id", is_plain_int, "integer")
+    optional("target_title", lambda value: value is None or isinstance(value, str), "string or null")
+    optional("target_columns", is_plain_int, "integer")
+    optional("target_lines", is_plain_int, "integer")
+    optional("last_refreshed_at", is_number, "number")
+    optional("panel_visible", lambda value: isinstance(value, bool), "boolean")
+    optional("last_visibility_change_at", is_number, "number")
+    optional("last_positioned_at", is_number, "number")
+    optional("offset_x", is_plain_int, "integer")
+    optional("offset_y", is_plain_int, "integer")
+
+    if errors:
+        details = "\n  - ".join(errors)
+        raise CliError(f"Invalid kitty-use state{location}:\n  - {details}")
+    return state
+
+
 def load_state() -> dict[str, Any]:
     path = state_path()
     if not path.exists():
         return {}
     try:
-        return json.loads(path.read_text())
+        state = json.loads(path.read_text())
     except (OSError, json.JSONDecodeError) as exc:
         raise CliError(f"Cannot read harness state from {path}: {exc}") from exc
+    return validate_state_schema(state, path)
 
 
 def save_state(state: dict[str, Any]) -> None:
     runtime_dir().mkdir(parents=True, exist_ok=True)
+    state = {"schema_version": STATE_SCHEMA_VERSION, **state}
+    validate_state_schema(state, state_path())
     state_path().write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
 
 
-def remove_state() -> None:
-    path = state_path()
-    if path.exists():
-        path.unlink()
+def cleanup_runtime_files() -> None:
+    for path in [state_path(), socket_path(), runtime_dir() / "kitty-panel.log"]:
+        try:
+            if path.exists():
+                path.unlink()
+        except OSError:
+            pass
+    try:
+        runtime_dir().rmdir()
+    except OSError:
+        pass
 
 
 def require_tool(name: str) -> str:
@@ -443,7 +521,7 @@ def start_panel_terminal(args: argparse.Namespace) -> dict[str, Any]:
         command.extend(["--config", "NONE"])
     command.append(args.shell)
 
-    log_file = log_path.open("ab")
+    log_file = log_path.open("wb")
     process = subprocess.Popen(
         command,
         cwd=str(Path(args.cwd).resolve()),
@@ -504,7 +582,13 @@ def start_daemon(args: argparse.Namespace) -> None:
 
 
 def stop_daemon(_args: argparse.Namespace, *, quiet: bool = False) -> None:
-    state = load_state()
+    try:
+        state = load_state()
+    except CliError:
+        cleanup_runtime_files()
+        if not quiet:
+            print("discarded invalid kitty-use runtime state")
+        return
     socket = state.get("socket") or normalize_socket(str(socket_path()))
 
     if isinstance(socket, str):
@@ -522,7 +606,7 @@ def stop_daemon(_args: argparse.Namespace, *, quiet: bool = False) -> None:
         except PermissionError as exc:
             raise CliError(f"Cannot terminate saved kitty PID {pid}: {exc}") from exc
 
-    remove_state()
+    cleanup_runtime_files()
     if not quiet:
         print(f"stopped {socket}")
 
@@ -735,14 +819,175 @@ def debug_ls(args: argparse.Namespace) -> None:
         print(result.stdout, end="")
 
 
+def short_command_output(args: list[str]) -> str | None:
+    try:
+        result = subprocess.run(
+            args,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+            timeout=2.0,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    output = (result.stdout or result.stderr).strip().splitlines()
+    return output[0] if output else None
+
+
+def tool_version(tool: str, path: str) -> str | None:
+    if tool in {"kitty", "kitten"}:
+        return short_command_output([path, "--version"])
+    return None
+
+
 def doctor(_args: argparse.Namespace) -> None:
-    rows = []
+    errors = 0
+    warnings = 0
+
+    def emit(
+        status: Literal["ok", "warn", "error", "info"],
+        label: str,
+        value: str,
+        details: list[str] | None = None,
+    ) -> None:
+        nonlocal errors, warnings
+        symbols = {"ok": "✓", "warn": "!", "error": "✗", "info": "i"}
+        if status == "error":
+            errors += 1
+        elif status == "warn":
+            warnings += 1
+        print(f"  {symbols[status]} {label:<15} {value}")
+        for detail in details or []:
+            print(f"    {'':<15} {detail}")
+
+    def section(title: str) -> None:
+        print()
+        print(title)
+
+    print("kitty-use doctor")
+
+    section("System")
+    emit("ok", "platform", platform.platform())
+    emit("ok", "python", platform.python_version())
+
+    section("Tools")
+    tool_paths: dict[str, str | None] = {}
     for name in ["kitty", "kitten", "screencapture"]:
-        rows.append({"tool": name, "path": shutil.which(name), "required": name != "screencapture"})
-    print(json.dumps({"platform": platform.platform(), "tools": rows}, indent=2))
-    missing = [row["tool"] for row in rows if row["required"] and not row["path"]]
-    if missing:
-        raise CliError(f"Missing required tools: {', '.join(missing)}")
+        path = shutil.which(name)
+        tool_paths[name] = path
+        if path:
+            version = tool_version(name, path)
+            value = path if not version else f"{path} ({version})"
+            emit("ok", name, value)
+        else:
+            emit("error", name, "not found on PATH")
+
+    section("Runtime state")
+    runtime = runtime_dir()
+    try:
+        runtime.mkdir(parents=True, exist_ok=True)
+        probe = runtime / ".doctor-write-test"
+        probe.write_text("ok")
+        probe.unlink()
+        emit("ok", "runtime dir", str(runtime))
+        emit("ok", "writable", "yes")
+    except OSError as exc:
+        emit("error", "runtime dir", str(runtime), [str(exc)])
+
+    state: dict[str, Any] | None = None
+    state_file = state_path()
+    try:
+        entries = sorted(path.name for path in runtime.iterdir()) if runtime.exists() else []
+    except OSError as exc:
+        entries = []
+        emit("error", "contents", "cannot list runtime directory", [str(exc)])
+
+    unknown = [name for name in entries if name not in EXPECTED_RUNTIME_FILES]
+    if unknown:
+        emit("error", "contents", "not clean", [f"unknown file: {name}" for name in unknown])
+    elif state_file.exists():
+        try:
+            loaded = json.loads(state_file.read_text())
+            state = validate_state_schema(loaded, state_file)
+            extra = [name for name in entries if name != "state.json"]
+            detail = "recognized runtime files present" if extra else "only state.json present"
+            emit("ok", "state schema", f"valid schema_version={STATE_SCHEMA_VERSION}", [detail])
+        except (OSError, json.JSONDecodeError, CliError) as exc:
+            emit("error", "state schema", "invalid", [str(exc)])
+    elif entries:
+        emit("error", "contents", "stale files without state.json", entries)
+    else:
+        emit("ok", "contents", "empty")
+
+    if state:
+        if controller_running(state):
+            refreshed = refresh_target_metadata(dict(state))
+            platform_window_id = refreshed.get("platform_window_id")
+            target_window_id = refreshed.get("target_window_id")
+            emit("ok", "daemon", "running")
+            if isinstance(target_window_id, int):
+                value = f"window id {target_window_id}"
+                if isinstance(platform_window_id, int):
+                    value += f", platform window id {platform_window_id}"
+                emit("ok", "target panel", value)
+        else:
+            emit("warn", "daemon", "not running", ["state.json exists but the saved Kitty socket is not responding"])
+    else:
+        emit("info", "daemon", "not running")
+
+    section("Screenshot permission")
+    if _args.skip_screen_check:
+        emit("info", "screencapture", "skipped by --skip-screen-check")
+    elif platform.system() != "Darwin":
+        emit("error", "backend", "unsupported", ["screenshots currently require macOS screencapture"])
+    elif not tool_paths.get("screencapture"):
+        emit("error", "screencapture", "not found on PATH")
+    else:
+        emit(
+            "info",
+            "checking",
+            "capturing a temporary 1×1 pixel",
+            ["macOS may ask for Screen Recording permission"],
+        )
+        display_x, display_y, _, _ = main_display_bounds()
+        test_path = runtime / "doctor-screencapture.png"
+        result = run_command(
+            ["screencapture", "-x", "-R", f"{display_x},{display_y},1,1", str(test_path)],
+            check=False,
+        )
+        try:
+            if result.returncode == 0 and test_path.exists() and test_path.stat().st_size > 0:
+                emit("ok", "screencapture", "permission works")
+            else:
+                details = [line for line in [result.stderr.strip(), result.stdout.strip()] if line]
+                if not details:
+                    details = ["no image was written"]
+                emit(
+                    "error",
+                    "screencapture",
+                    "capture failed",
+                    [
+                        *details,
+                        "Grant Screen Recording permission to your terminal/app, then rerun doctor.",
+                    ],
+                )
+        finally:
+            try:
+                if test_path.exists():
+                    test_path.unlink()
+            except OSError:
+                pass
+
+    print()
+    if errors:
+        print(f"Result: FAIL ({errors} error{'s' if errors != 1 else ''}, {warnings} warning{'s' if warnings != 1 else ''})")
+        sys.stdout.flush()
+        raise CliError("doctor found blocking problems")
+    if warnings:
+        print(f"Result: OK with {warnings} warning{'s' if warnings != 1 else ''}")
+    else:
+        print("Result: OK")
 
 
 def add_start_config_args(parser: argparse.ArgumentParser) -> None:
@@ -759,7 +1004,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Daemon-first Kitty real-render harness CLI")
     sub = parser.add_subparsers(dest="command_name", required=True)
 
-    p = sub.add_parser("doctor", help="Check local harness prerequisites")
+    p = sub.add_parser("doctor", help="Check local harness prerequisites and screenshot permission")
+    p.add_argument(
+        "--skip-screen-check",
+        action="store_true",
+        help="Do not run the temporary 1×1 screencapture permission check",
+    )
     p.set_defaults(func=doctor)
 
     p = sub.add_parser("start", help="Start one panel-backed managed Kitty terminal")

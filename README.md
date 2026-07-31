@@ -19,10 +19,16 @@ For screenshots on macOS, the app/process that runs `kitty-use` must have Screen
 System Settings → Privacy & Security → Screen & System Audio Recording
 ```
 
-Check tools:
+Check tools, runtime state, and Screen Recording permission:
 
 ```sh
 uv run kitty-use doctor
+```
+
+`doctor` captures and discards a temporary 1×1 pixel screenshot, which may trigger the macOS Screen Recording permission prompt. To skip that active permission check:
+
+```sh
+uv run kitty-use doctor --skip-screen-check
 ```
 
 ## Daemon workflow
@@ -109,7 +115,7 @@ Common key tokens:
 ## Commands
 
 ```text
-kitty-use doctor
+kitty-use doctor [--skip-screen-check]
 kitty-use start [--restart] [--cwd DIR] [--shell SHELL] [--cols N] [--rows N] [--visible] [--config PATH | --isolated]
 kitty-use stop
 kitty-use status
