@@ -1,6 +1,7 @@
 import argparse
 import ctypes
 import json
+import math
 import os
 import platform
 import shutil
@@ -104,8 +105,6 @@ def validate_state_schema(state: Any, path: Path | None = None) -> dict[str, Any
     location = f" in {path}" if path else ""
     if not isinstance(state, dict):
         raise CliError(f"Invalid kitty-use state{location}: expected a JSON object")
-    if not state:
-        return {}
 
     errors: list[str] = []
 
@@ -161,9 +160,14 @@ def load_state() -> dict[str, Any]:
         return {}
     try:
         state = json.loads(path.read_text())
+        return validate_state_schema(state, path)
     except (OSError, json.JSONDecodeError) as exc:
-        raise CliError(f"Cannot read harness state from {path}: {exc}") from exc
-    return validate_state_schema(state, path)
+        raise CliError(
+            f"Cannot read kitty-use runtime state from {path}: {exc}\n"
+            "Run `kitty-use stop` to discard runtime state, then start again."
+        ) from exc
+    except CliError as exc:
+        raise CliError(f"{exc}\nRun `kitty-use stop` to discard runtime state, then start again.") from exc
 
 
 def save_state(state: dict[str, Any]) -> None:
@@ -174,14 +178,21 @@ def save_state(state: dict[str, Any]) -> None:
 
 
 def cleanup_runtime_files() -> None:
-    for path in [state_path(), socket_path(), runtime_dir() / "kitty-panel.log"]:
+    runtime = runtime_dir()
+    try:
+        entries = list(runtime.iterdir()) if runtime.exists() else []
+    except OSError:
+        entries = []
+    for path in entries:
         try:
-            if path.exists():
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+            else:
                 path.unlink()
         except OSError:
             pass
     try:
-        runtime_dir().rmdir()
+        runtime.rmdir()
     except OSError:
         pass
 
@@ -577,7 +588,11 @@ def start_panel_terminal(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def start_daemon(args: argparse.Namespace) -> None:
-    state = load_state()
+    try:
+        state = load_state()
+    except CliError:
+        cleanup_runtime_files()
+        state = {}
 
     if args.restart and controller_running(state):
         stop_daemon(args, quiet=True)
@@ -602,15 +617,20 @@ def stop_daemon(_args: argparse.Namespace, *, quiet: bool = False) -> None:
     except CliError:
         cleanup_runtime_files()
         if not quiet:
-            print("discarded invalid kitty-use runtime state")
+            print("kitty-use runtime state discarded")
         return
-    socket = state.get("socket") or normalize_socket(str(socket_path()))
 
-    if isinstance(socket, str):
-        target_id = state.get("target_window_id")
-        if isinstance(target_id, int):
-            kitty_to(socket, ["close-window", "--match", f"id:{target_id}", "--ignore-no-match"], check=False)
-        kitty_to(socket, ["close-window", "--match", "all", "--ignore-no-match"], check=False)
+    if not controller_running(state):
+        cleanup_runtime_files()
+        if not quiet:
+            print("kitty-use not running")
+        return
+
+    socket = state["socket"]
+    target_id = state.get("target_window_id")
+    if isinstance(target_id, int):
+        kitty_to(socket, ["close-window", "--match", f"id:{target_id}", "--ignore-no-match"], check=False)
+    kitty_to(socket, ["close-window", "--match", "all", "--ignore-no-match"], check=False)
 
     pid = state.get("pid")
     if isinstance(pid, int):
@@ -619,11 +639,14 @@ def stop_daemon(_args: argparse.Namespace, *, quiet: bool = False) -> None:
         except ProcessLookupError:
             pass
         except PermissionError as exc:
-            raise CliError(f"Cannot terminate saved kitty PID {pid}: {exc}") from exc
+            raise CliError(
+                f"Cannot terminate saved Kitty process {pid}: {exc}\n"
+                "The Kitty panel may still be running; close it manually or rerun `kitty-use stop`."
+            ) from exc
 
     cleanup_runtime_files()
     if not quiet:
-        print(f"stopped {socket}")
+        print("kitty-use stopped")
 
 
 def human_age(timestamp: float) -> str:
@@ -746,6 +769,7 @@ def print_status(title: str, state: dict[str, Any], *, running: bool, as_json: b
     daemon_state = payload["state"]
     if daemon_state == "stale":
         print_field("state", "stale state (saved daemon is not responding)")
+        print_field("hint", "run `kitty-use start --restart` or `kitty-use stop`")
     elif daemon_state == "not_running":
         print_field("state", "not running")
     else:
@@ -820,7 +844,10 @@ def parse_send_script(script: str) -> list[Segment]:
                 raise CliError("Empty `{}` token in send script")
             flush_text()
             if token.lower().startswith("sleep:"):
-                segments.append(("sleep", token.split(":", 1)[1]))
+                duration = token.split(":", 1)[1].strip()
+                if not duration:
+                    raise CliError("Invalid {sleep:...} token: missing duration, e.g. {sleep:1.5}")
+                segments.append(("sleep", duration))
             else:
                 for key in token.split(","):
                     normalized = normalize_key(key.strip())
@@ -849,6 +876,16 @@ def normalize_key(key: str) -> str:
     return lower
 
 
+def parse_sleep_seconds(value: str) -> float:
+    try:
+        seconds = float(value)
+    except ValueError as exc:
+        raise CliError("Invalid {sleep:...} token: use non-negative seconds, e.g. {sleep:1.5}") from exc
+    if not math.isfinite(seconds) or seconds < 0:
+        raise CliError("Invalid {sleep:...} token: duration must be a finite non-negative number")
+    return seconds
+
+
 def send(args: argparse.Namespace) -> None:
     state = require_daemon_state()
     socket = state["socket"]
@@ -868,11 +905,7 @@ def send(args: argparse.Namespace) -> None:
         elif kind == "key":
             kitty_to(socket, ["send-key", "--match", match, value])
         elif kind == "sleep":
-            try:
-                seconds = float(value)
-            except ValueError as exc:
-                raise CliError(f"Invalid sleep duration: {value!r}") from exc
-            time.sleep(seconds)
+            time.sleep(parse_sleep_seconds(value))
         time.sleep(DEFAULT_SEND_SEGMENT_DELAY)
 
 
@@ -916,7 +949,10 @@ def screenshot(args: argparse.Namespace) -> None:
 
     platform_window_id = state.get("platform_window_id")
     if not isinstance(platform_window_id, int):
-        raise CliError("Cannot find platform_window_id for managed Kitty panel")
+        raise CliError(
+            "Cannot find the macOS window id for the managed Kitty panel. "
+            "Run `kitty-use status`; if the daemon looks stale, run `kitty-use start --restart`."
+        )
 
     margin_left = state.get("margin_left")
     margin_top = state.get("margin_top")
@@ -936,16 +972,19 @@ def screenshot(args: argparse.Namespace) -> None:
 
     platform_window_id = state.get("platform_window_id")
     if not isinstance(platform_window_id, int):
-        raise CliError("Cannot find platform_window_id for managed Kitty panel")
+        raise CliError(
+            "Cannot find the macOS window id for the managed Kitty panel. "
+            "Run `kitty-use status`; if the daemon looks stale, run `kitty-use start --restart`."
+        )
 
     path = output_file(args.output, "screen.png")
     try:
         run_command(["screencapture", "-x", "-l", str(platform_window_id), str(path)])
     except CliError as exc:
         raise CliError(
-            "screencapture failed. On macOS this usually means Screen Recording permission is missing, "
-            "the session has no capturable display, or the Kitty panel is not live-rendered. "
-            f"Tried platform_window_id={platform_window_id}."
+            "screencapture failed. Run `kitty-use doctor` to verify Screen Recording permission. "
+            "If permission was just granted, restart your terminal/app and try again. "
+            "If doctor passes, run `kitty-use start --restart` to recreate the panel."
         ) from exc
     finally:
         if not state.get("visible_mode"):
@@ -1176,7 +1215,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true", help="Print machine-readable status")
     p.set_defaults(func=status)
 
-    p = sub.add_parser("send", help="Send text with {special} key tokens to the managed terminal")
+    p = sub.add_parser("send", help="Send text with {special} key tokens and {sleep:SECONDS} pauses")
     p.add_argument("--literal", action="store_true", help="Do not parse {special} key tokens")
     p.add_argument("script", nargs="+", help="Text/script to send, e.g. 'nvim file{enter}'")
     p.set_defaults(func=send)

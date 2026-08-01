@@ -91,7 +91,7 @@ uv run kitty-use stop
 
 ## Send-script syntax
 
-`kitty-use send` treats ordinary characters as literal text and `{...}` as special key tokens.
+`kitty-use send` treats ordinary characters as literal text and `{...}` as special key tokens. Use `{sleep:SECONDS}` to pause inside a simple send script.
 
 Examples:
 
@@ -99,6 +99,7 @@ Examples:
 uv run kitty-use send "echo hello{enter}"
 uv run kitty-use send "{ctrl+c}"
 uv run kitty-use send "{up}{enter}"
+uv run kitty-use send "make test{enter}{sleep:1.5}{ctrl+c}"
 uv run kitty-use send "{{literal braces}}"
 uv run kitty-use send --literal "{not a special token}"
 ```
@@ -110,6 +111,12 @@ Common key tokens:
 {up} {down} {left} {right} {home} {end}
 {pageup} {pagedown}
 {ctrl+c} {ctrl+d} {alt+x}
+```
+
+Sleep token:
+
+```text
+{sleep:1} {sleep:1.5}
 ```
 
 ## Commands
