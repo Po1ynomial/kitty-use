@@ -85,6 +85,21 @@ def is_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def plain_int_or_none(value: Any) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return None
+
+
+def number_or_none(value: Any) -> float | None:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    try:
+        return float(value)
+    except (OverflowError, ValueError):
+        return None
+
+
 def validate_state_schema(state: Any, path: Path | None = None) -> dict[str, Any]:
     location = f" in {path}" if path else ""
     if not isinstance(state, dict):
@@ -572,13 +587,13 @@ def start_daemon(args: argparse.Namespace) -> None:
         state = refresh_target_metadata(state)
         if state.get("target_exists"):
             save_state(state)
-            print(json.dumps(public_status(state), indent=2, sort_keys=True))
+            print_status("kitty-use already running", state, running=True, as_json=args.json)
             return
         stop_daemon(args, quiet=True)
 
     state = start_panel_terminal(args)
     save_state(state)
-    print(json.dumps(public_status(state), indent=2, sort_keys=True))
+    print_status("kitty-use started", state, running=True, as_json=args.json)
 
 
 def stop_daemon(_args: argparse.Namespace, *, quiet: bool = False) -> None:
@@ -611,38 +626,169 @@ def stop_daemon(_args: argparse.Namespace, *, quiet: bool = False) -> None:
         print(f"stopped {socket}")
 
 
-def public_status(state: dict[str, Any]) -> dict[str, Any]:
-    keys = [
-        "backend",
-        "socket",
-        "pid",
-        "target_exists",
-        "target_window_id",
-        "platform_window_id",
-        "target_cwd",
-        "target_shell",
-        "target_columns",
-        "target_lines",
-        "cols",
-        "rows",
-        "config_mode",
-        "config",
-        "visible_mode",
-        "panel_visible",
-        "offset_x",
-        "offset_y",
-    ]
-    return {key: state.get(key) for key in keys if key in state}
+def human_age(timestamp: float) -> str:
+    try:
+        seconds = max(0, int(time.time() - timestamp))
+    except (OverflowError, ValueError):
+        return "unknown age"
+    if seconds < 60:
+        return f"{seconds}s ago"
+    minutes = seconds // 60
+    if minutes < 60:
+        return f"{minutes}m ago"
+    hours = minutes // 60
+    if hours < 24:
+        return f"{hours}h {minutes % 60}m ago"
+    days = hours // 24
+    return f"{days}d {hours % 24}h ago"
 
 
-def status(_args: argparse.Namespace) -> None:
+def started_label(state: dict[str, Any]) -> str | None:
+    started_at = number_or_none(state.get("started_at"))
+    if started_at is None:
+        return None
+    try:
+        started_text = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(started_at))
+    except (OverflowError, ValueError):
+        return None
+    return f"{started_text} ({human_age(started_at)})"
+
+
+def renderer_label(state: dict[str, Any]) -> str | None:
+    backend = state.get("backend")
+    if backend == "panel":
+        return "Kitty panel"
+    if isinstance(backend, str) and backend:
+        return backend
+    return None
+
+
+def visibility_label(state: dict[str, Any]) -> str | None:
+    panel_visible = state.get("panel_visible")
+    if isinstance(panel_visible, bool):
+        return "visible" if panel_visible else "hidden"
+    visible_mode = state.get("visible_mode")
+    if isinstance(visible_mode, bool):
+        return "visible" if visible_mode else "hidden"
+    return None
+
+
+def terminal_size(state: dict[str, Any]) -> tuple[int, int] | None:
+    columns = plain_int_or_none(state.get("target_columns")) or plain_int_or_none(state.get("cols"))
+    rows = plain_int_or_none(state.get("target_lines")) or plain_int_or_none(state.get("rows"))
+    if columns is None or rows is None:
+        return None
+    return columns, rows
+
+
+def config_label(state: dict[str, Any]) -> str | None:
+    mode = state.get("config_mode")
+    config = state.get("config")
+    if mode == "user":
+        return "user config"
+    if mode == "isolated":
+        return "isolated (--config NONE)"
+    if mode == "explicit":
+        return f"explicit ({config})" if isinstance(config, str) and config else "explicit"
+    return None
+
+
+def status_payload(state: dict[str, Any], *, running: bool) -> dict[str, Any]:
+    daemon_state = "running" if running else "stale" if state else "not_running"
+    payload: dict[str, Any] = {"state": daemon_state}
+
+    renderer = renderer_label(state)
+    if renderer:
+        payload["renderer"] = renderer
+    started_at = number_or_none(state.get("started_at"))
+    if started_at is not None:
+        payload["started_at"] = started_at
+        payload["started"] = started_label(state)
+    visibility = visibility_label(state)
+    if visibility:
+        payload["visibility"] = visibility
+
+    terminal: dict[str, Any] = {}
+    title = state.get("target_title")
+    if isinstance(title, str) and title:
+        terminal["title"] = title
+    size = terminal_size(state)
+    if size:
+        columns, rows = size
+        terminal["size"] = {"columns": columns, "rows": rows}
+    cwd = state.get("target_cwd")
+    if isinstance(cwd, str) and cwd:
+        terminal["cwd"] = cwd
+    shell = state.get("target_shell")
+    if isinstance(shell, str) and shell:
+        terminal["command"] = shell
+    config = config_label(state)
+    if config:
+        terminal["config"] = config
+    if terminal:
+        payload["terminal"] = terminal
+    return payload
+
+
+def print_field(label: str, value: str) -> None:
+    print(f"  {label:<10} {value}")
+
+
+def print_status(title: str, state: dict[str, Any], *, running: bool, as_json: bool = False) -> None:
+    payload = status_payload(state, running=running)
+    if as_json:
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return
+
+    print(title)
+    print()
+    print("Daemon")
+    daemon_state = payload["state"]
+    if daemon_state == "stale":
+        print_field("state", "stale state (saved daemon is not responding)")
+    elif daemon_state == "not_running":
+        print_field("state", "not running")
+    else:
+        print_field("state", daemon_state)
+    if "renderer" in payload:
+        print_field("renderer", payload["renderer"])
+    if "started" in payload:
+        print_field("started", payload["started"])
+    if "visibility" in payload:
+        print_field("visibility", payload["visibility"])
+
+    terminal = payload.get("terminal")
+    if isinstance(terminal, dict):
+        print()
+        print("Terminal")
+        title_value = terminal.get("title")
+        if isinstance(title_value, str):
+            print_field("title", title_value)
+        size = terminal.get("size")
+        if isinstance(size, dict):
+            columns = size.get("columns")
+            rows = size.get("rows")
+            if is_plain_int(columns) and is_plain_int(rows):
+                print_field("size", f"{columns} × {rows} cells")
+        cwd = terminal.get("cwd")
+        if isinstance(cwd, str):
+            print_field("cwd", cwd)
+        command = terminal.get("command")
+        if isinstance(command, str):
+            print_field("command", command)
+        config = terminal.get("config")
+        if isinstance(config, str):
+            print_field("config", config)
+
+
+def status(args: argparse.Namespace) -> None:
     state = load_state()
-    if controller_running(state):
+    running = controller_running(state)
+    if running:
         state = refresh_target_metadata(state)
         save_state(state)
-    else:
-        state = {**state, "target_exists": False}
-    print(json.dumps(public_status(state), indent=2, sort_keys=True))
+        running = bool(state.get("target_exists"))
+    print_status("kitty-use status", state, running=running, as_json=args.json)
 
 
 def parse_send_script(script: str) -> list[Segment]:
@@ -1020,12 +1166,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--cols", type=int, default=100, help="Managed terminal width in cells")
     p.add_argument("--rows", type=int, default=30, help="Managed terminal height in cells")
     p.add_argument("--visible", action="store_true", help="Place the panel visibly near the top-left for human inspection")
+    p.add_argument("--json", action="store_true", help="Print machine-readable status after start")
     p.set_defaults(func=start_daemon)
 
     p = sub.add_parser("stop", help="Close managed panel/process")
     p.set_defaults(func=stop_daemon)
 
     p = sub.add_parser("status", help="Print daemon state")
+    p.add_argument("--json", action="store_true", help="Print machine-readable status")
     p.set_defaults(func=status)
 
     p = sub.add_parser("send", help="Send text with {special} key tokens to the managed terminal")

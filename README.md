@@ -116,9 +116,9 @@ Common key tokens:
 
 ```text
 kitty-use doctor [--skip-screen-check]
-kitty-use start [--restart] [--cwd DIR] [--shell SHELL] [--cols N] [--rows N] [--visible] [--config PATH | --isolated]
+kitty-use start [--restart] [--cwd DIR] [--shell SHELL] [--cols N] [--rows N] [--visible] [--json] [--config PATH | --isolated]
 kitty-use stop
-kitty-use status
+kitty-use status [--json]
 kitty-use send [--literal] SCRIPT
 kitty-use screenshot [-o FILE]
 kitty-use get-text [-o FILE] [--extent EXTENT] [--cursor] [--preserve-wraps]
