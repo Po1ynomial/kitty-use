@@ -37,8 +37,8 @@ def add_output_arg(parser: argparse.ArgumentParser, default_name: str, *, defaul
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Daemon-first Kitty real-render harness CLI")
-    sub = parser.add_subparsers(dest="command_name", required=True)
+    parser = argparse.ArgumentParser(description="Drive and capture one managed Kitty terminal")
+    sub = parser.add_subparsers(dest="command_name")
 
     p = sub.add_parser("doctor", help="Check local harness prerequisites and macOS permissions")
     p.add_argument(
@@ -99,6 +99,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> None:
     parser = build_parser()
     args = parser.parse_args()
+    if not hasattr(args, "func"):
+        parser.print_help()
+        return
     try:
         args.func(args)
     except CliError as exc:

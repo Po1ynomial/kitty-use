@@ -8,6 +8,7 @@
 
 ## Done
 
+- [x] Print argparse help for bare `kitty-use`
 - [x] Rename doctor skip flag to skip all active permission checks
 - [x] Rewrite README as a user-facing CLI guide
 - [x] Change `get-text`/`get-ansi` to stdout by default
