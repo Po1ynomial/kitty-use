@@ -39,6 +39,8 @@ def renderer_label(state: dict[str, Any]) -> str | None:
     backend = state.get("backend")
     if backend == "panel":
         return "Kitty panel"
+    if backend == "window":
+        return "Kitty window"
     if isinstance(backend, str) and backend:
         return backend
     return None

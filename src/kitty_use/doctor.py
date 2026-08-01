@@ -107,7 +107,8 @@ def doctor(args: Any) -> None:
                 value = f"window id {target_window_id}"
                 if isinstance(platform_window_id, int):
                     value += f", platform window id {platform_window_id}"
-                emit("ok", "target panel", value)
+                label = "target panel" if refreshed.get("backend") == "panel" else "target window"
+                emit("ok", label, value)
         else:
             emit("warn", "daemon", "not running", ["state.json exists but the saved Kitty socket is not responding"])
     else:

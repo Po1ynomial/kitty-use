@@ -11,6 +11,7 @@ from kitty_use.constants import (
     DEFAULT_PANEL_TOP,
     DEFAULT_PANEL_VERTICAL_OFFSET_GUESS,
     DEFAULT_START_TIMEOUT,
+    DEFAULT_TARGET_TITLE,
     DEFAULT_VISIBLE_PANEL_LEFT,
     DEFAULT_WAIT_SECONDS,
 )
@@ -114,13 +115,9 @@ def find_initial_target_window(socket: str) -> int:
     return window_id
 
 
-def start_panel_terminal(args: Any) -> dict[str, Any]:
-    require_tool("kitten")
-
+def prepare_socket() -> str:
     runtime_dir().mkdir(parents=True, exist_ok=True)
     socket = normalize_socket(str(socket_path()))
-    log_path = runtime_dir() / "kitty-panel.log"
-
     existing = kitty_to(socket, ["ls"], check=False)
     if existing.returncode == 0:
         raise CliError("A kitty-use daemon is already responding. Run `kitty-use stop` or `kitty-use start --restart`.")
@@ -128,6 +125,25 @@ def start_panel_terminal(args: Any) -> dict[str, Any]:
     socket_file = socket_file_from_address(socket)
     if socket_file is not None and socket_file.exists():
         socket_file.unlink()
+    return socket
+
+
+def config_mode(args: Any) -> str:
+    return "explicit" if args.config else "isolated" if args.isolated else "user"
+
+
+def add_config_args(command: list[str], args: Any) -> None:
+    if args.config:
+        command.extend(["--config", args.config])
+    elif args.isolated:
+        command.extend(["--config", "NONE"])
+
+
+def start_panel_terminal(args: Any) -> dict[str, Any]:
+    require_tool("kitten")
+
+    socket = prepare_socket()
+    log_path = runtime_dir() / "kitty-panel.log"
 
     margin_left, margin_top = default_panel_position(visible=args.visible)
     command = [
@@ -144,10 +160,7 @@ def start_panel_terminal(args: Any) -> dict[str, Any]:
         "-o",
         "allow_remote_control=socket-only",
     ]
-    if args.config:
-        command.extend(["--config", args.config])
-    elif args.isolated:
-        command.extend(["--config", "NONE"])
+    add_config_args(command, args)
     command.append(args.shell)
 
     log_file = log_path.open("wb")
@@ -169,7 +182,7 @@ def start_panel_terminal(args: Any) -> dict[str, Any]:
         "log_path": str(log_path),
         "started_at": time.time(),
         "backend": "panel",
-        "config_mode": "explicit" if args.config else "isolated" if args.isolated else "user",
+        "config_mode": config_mode(args),
         "config": args.config,
         "target_window_id": target_window_id,
         "target_cwd": str(Path(args.cwd).resolve()),
@@ -187,6 +200,93 @@ def start_panel_terminal(args: Any) -> dict[str, Any]:
         state = set_panel_visibility(state, visible=False)
     else:
         state["panel_visible"] = True
+    return refresh_target_metadata(state, timeout=DEFAULT_START_TIMEOUT)
+
+
+def start_window_terminal(args: Any) -> dict[str, Any]:
+    require_tool("kitty")
+    require_tool("kitten")
+
+    socket = prepare_socket()
+    log_path = runtime_dir() / "kitty-controller.log"
+    command = [
+        "kitty",
+        "--start-as=hidden",
+        f"--listen-on={socket}",
+        "-o",
+        "allow_remote_control=socket-only",
+        "-o",
+        "macos_hide_from_tasks=yes",
+        "-o",
+        "macos_quit_when_last_window_closed=yes",
+    ]
+    add_config_args(command, args)
+    command.append(args.shell)
+
+    log_file = log_path.open("wb")
+    process = subprocess.Popen(
+        command,
+        cwd=str(Path(args.cwd).resolve()),
+        stdin=subprocess.DEVNULL,
+        stdout=log_file,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+
+    wait_for_kitty(socket)
+    controller_window_id = find_initial_target_window(socket)
+    launch = kitty_to(
+        socket,
+        [
+            "launch",
+            "--type=os-window",
+            "--cwd",
+            str(Path(args.cwd).resolve()),
+            "--title",
+            DEFAULT_TARGET_TITLE,
+            "--os-window-title",
+            DEFAULT_TARGET_TITLE,
+            args.shell,
+        ],
+    )
+    try:
+        target_window_id = int(launch.stdout.strip())
+    except ValueError as exc:
+        raise CliError(f"Kitty did not report a target window id after launch: {launch.stdout!r}") from exc
+
+    kitty_to(
+        socket,
+        [
+            "resize-os-window",
+            "--match",
+            f"id:{target_window_id}",
+            "--unit=cells",
+            "--width",
+            str(args.cols),
+            "--height",
+            str(args.rows),
+        ],
+        check=False,
+    )
+    state: dict[str, Any] = {
+        "pid": process.pid,
+        "socket": socket,
+        "runtime_dir": str(runtime_dir()),
+        "log_path": str(log_path),
+        "started_at": time.time(),
+        "backend": "window",
+        "config_mode": config_mode(args),
+        "config": args.config,
+        "controller_window_id": controller_window_id,
+        "target_window_id": target_window_id,
+        "target_cwd": str(Path(args.cwd).resolve()),
+        "target_shell": args.shell,
+        "cols": args.cols,
+        "rows": args.rows,
+        "visible_mode": True,
+        "os_window_title": DEFAULT_TARGET_TITLE,
+    }
+    time.sleep(DEFAULT_WAIT_SECONDS)
     return refresh_target_metadata(state, timeout=DEFAULT_START_TIMEOUT)
 
 
@@ -209,7 +309,7 @@ def start_daemon(args: Any) -> None:
             return
         stop_daemon(args, quiet=True)
 
-    state = start_panel_terminal(args)
+    state = start_window_terminal(args) if args.visible else start_panel_terminal(args)
     save_state(state)
     print_status("kitty-use started", state, running=True, as_json=args.json)
 

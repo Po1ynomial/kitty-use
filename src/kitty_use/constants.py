@@ -1,10 +1,13 @@
 APP_NAME = "kitty-use"
 STATE_SCHEMA_VERSION = 1
-EXPECTED_RUNTIME_FILES = {"state.json", "kitty.sock", "kitty-panel.log"}
+EXPECTED_RUNTIME_FILES = {"state.json", "kitty.sock", "kitty-panel.log", "kitty-controller.log"}
+VALID_BACKENDS = {"panel", "window"}
 VALID_CONFIG_MODES = {"user", "isolated", "explicit"}
+DEFAULT_TARGET_TITLE = "kitty-use-target"
 DEFAULT_START_TIMEOUT = 5.0
 DEFAULT_WAIT_SECONDS = 0.35
 DEFAULT_SCREENSHOT_SHOW_DELAY = 0.05
+DEFAULT_VISIBLE_SCREENSHOT_RAISE_DELAY = 0.35
 DEFAULT_SEND_SEGMENT_DELAY = 0.02
 DEFAULT_PANEL_SLIVER_PX = 1
 DEFAULT_PANEL_TOP = 120

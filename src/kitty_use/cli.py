@@ -45,14 +45,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=doctor)
 
-    p = sub.add_parser("start", help="Start one panel-backed managed Kitty terminal")
+    p = sub.add_parser("start", help="Start one managed Kitty terminal")
     add_start_config_args(p)
     p.add_argument("--restart", action="store_true", help="Stop any existing daemon state before starting")
     p.add_argument("--cwd", default=".", help="Working directory for the managed shell")
     p.add_argument("--shell", default=default_shell(), help="Shell/program to start in the managed terminal")
     p.add_argument("--cols", type=int, default=100, help="Managed terminal width in cells")
     p.add_argument("--rows", type=int, default=30, help="Managed terminal height in cells")
-    p.add_argument("--visible", action="store_true", help="Place the panel visibly near the top-left for human inspection")
+    p.add_argument("--visible", action="store_true", help="Use a normal draggable Kitty window for human inspection")
     p.add_argument("--json", action="store_true", help="Print machine-readable status after start")
     p.set_defaults(func=start_daemon)
 

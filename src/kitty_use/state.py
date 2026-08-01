@@ -4,7 +4,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from kitty_use.constants import APP_NAME, STATE_SCHEMA_VERSION, VALID_CONFIG_MODES
+from kitty_use.constants import APP_NAME, STATE_SCHEMA_VERSION, VALID_BACKENDS, VALID_CONFIG_MODES
 from kitty_use.errors import CliError
 from kitty_use.values import is_number, is_plain_int
 
@@ -48,19 +48,27 @@ def validate_state_schema(state: Any, path: Path | None = None) -> dict[str, Any
     require("runtime_dir", lambda value: isinstance(value, str) and bool(value), "non-empty string")
     require("log_path", lambda value: isinstance(value, str) and bool(value), "non-empty string")
     require("started_at", is_number, "number")
-    require("backend", lambda value: value == "panel", "'panel'")
+    require("backend", lambda value: value in VALID_BACKENDS, "'panel' or 'window'")
     require("config_mode", lambda value: value in VALID_CONFIG_MODES, "'user', 'isolated', or 'explicit'")
     require("target_window_id", is_plain_int, "integer")
     require("target_cwd", lambda value: isinstance(value, str) and bool(value), "non-empty string")
     require("target_shell", lambda value: isinstance(value, str) and bool(value), "non-empty string")
     require("cols", is_plain_int, "integer")
     require("rows", is_plain_int, "integer")
-    require("margin_left", is_plain_int, "integer")
-    require("margin_top", is_plain_int, "integer")
-    require("sliver_px", is_plain_int, "integer")
     require("visible_mode", lambda value: isinstance(value, bool), "boolean")
 
+    if state.get("backend") == "panel":
+        require("margin_left", is_plain_int, "integer")
+        require("margin_top", is_plain_int, "integer")
+        require("sliver_px", is_plain_int, "integer")
+    else:
+        optional("margin_left", is_plain_int, "integer")
+        optional("margin_top", is_plain_int, "integer")
+        optional("sliver_px", is_plain_int, "integer")
+
     optional("config", lambda value: value is None or isinstance(value, str), "string or null")
+    optional("controller_window_id", is_plain_int, "integer")
+    optional("os_window_title", lambda value: value is None or isinstance(value, str), "string or null")
     optional("target_exists", lambda value: isinstance(value, bool), "boolean")
     optional("platform_window_id", is_plain_int, "integer")
     optional("target_title", lambda value: value is None or isinstance(value, str), "string or null")
@@ -72,6 +80,8 @@ def validate_state_schema(state: Any, path: Path | None = None) -> dict[str, Any
     optional("last_positioned_at", is_number, "number")
     optional("offset_x", is_plain_int, "integer")
     optional("offset_y", is_plain_int, "integer")
+    optional("last_axraised_at", is_number, "number")
+    optional("last_visible_capture_at", is_number, "number")
 
     if errors:
         details = "\n  - ".join(errors)

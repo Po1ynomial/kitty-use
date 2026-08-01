@@ -8,4 +8,5 @@
 
 ## Done
 
+- [x] Implement `start --visible` as a normal Kitty OS window backend
 - [x] Split the single-file CLI into focused modules while preserving behavior
