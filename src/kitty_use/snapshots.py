@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -22,9 +23,12 @@ def write_text_snapshot(args: Any, *, ansi: bool) -> None:
     if args.preserve_wraps:
         command.append("--add-wrap-markers")
     result = kitty_to(socket, command)
-    path = output_file(args.output, "screen.ansi" if ansi else "screen.txt")
-    path.write_text(result.stdout)
-    print(path)
+    if args.output:
+        path = output_file(args.output, "screen.ansi" if ansi else "screen.txt")
+        path.write_text(result.stdout)
+        print(path)
+    else:
+        sys.stdout.write(result.stdout)
 
 
 def get_text(args: Any) -> None:

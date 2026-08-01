@@ -29,8 +29,11 @@ def add_start_config_args(parser: argparse.ArgumentParser) -> None:
     group.add_argument("--isolated", action="store_true", help="Use --config NONE instead of Kitty's normal user config")
 
 
-def add_output_arg(parser: argparse.ArgumentParser, default_name: str) -> None:
-    parser.add_argument("-o", "--output", help=f"Output file; defaults to ./{default_name}")
+def add_output_arg(parser: argparse.ArgumentParser, default_name: str, *, default_stdout: bool = False) -> None:
+    if default_stdout:
+        parser.add_argument("-o", "--output", help=f"Write to file instead of stdout; suggested extension from ./{default_name}")
+    else:
+        parser.add_argument("-o", "--output", help=f"Output file; defaults to ./{default_name}")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -72,15 +75,15 @@ def build_parser() -> argparse.ArgumentParser:
     add_output_arg(p, "screen.png")
     p.set_defaults(func=screenshot)
 
-    p = sub.add_parser("get-text", help="Export managed terminal plain text to screen.txt")
-    add_output_arg(p, "screen.txt")
+    p = sub.add_parser("get-text", help="Export managed terminal plain text to stdout or a file")
+    add_output_arg(p, "screen.txt", default_stdout=True)
     p.add_argument("--extent", default="screen", help="Kitty get-text extent")
     p.add_argument("--cursor", action="store_true", help="Append ANSI cursor position/style information")
     p.add_argument("--preserve-wraps", action="store_true", help="Preserve visual wraps with carriage return markers")
     p.set_defaults(func=get_text)
 
-    p = sub.add_parser("get-ansi", help="Export managed terminal ANSI text to screen.ansi")
-    add_output_arg(p, "screen.ansi")
+    p = sub.add_parser("get-ansi", help="Export managed terminal ANSI text to stdout or a file")
+    add_output_arg(p, "screen.ansi", default_stdout=True)
     p.add_argument("--extent", default="screen", help="Kitty get-text extent")
     p.add_argument("--cursor", action="store_true", help="Append ANSI cursor position/style information")
     p.add_argument("--preserve-wraps", action="store_true", help="Preserve visual wraps with carriage return markers")

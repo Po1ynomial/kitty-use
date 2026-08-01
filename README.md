@@ -67,12 +67,12 @@ uv run kitty-use send "nvim example.txt{enter}"
 uv run kitty-use send "iThis sentence was typed by the kitty-use harness."
 ```
 
-Capture artifacts. For the hidden panel backend, `screenshot` briefly shows a 1×1 bottom-right panel corner, captures, then hides it again. For `--visible`, it captures the normal Kitty window directly and raises it without focus only when fully covered:
+Capture artifacts. For the hidden panel backend, `screenshot` briefly shows a 1×1 bottom-right panel corner, captures, then hides it again. For `--visible`, it captures the normal Kitty window directly and raises it without focus only when fully covered. `get-text` and `get-ansi` write to stdout by default; pass `-o` to write a file:
 
 ```sh
 uv run kitty-use screenshot              # ./screen.png
-uv run kitty-use get-text                # ./screen.txt
-uv run kitty-use get-ansi                # ./screen.ansi
+uv run kitty-use get-text                # stdout
+uv run kitty-use get-ansi                # stdout
 uv run kitty-use screenshot -o /tmp/a.png
 uv run kitty-use get-text -o /tmp/a.txt
 uv run kitty-use get-ansi -o /tmp/a.ansi
