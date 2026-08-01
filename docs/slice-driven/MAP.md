@@ -22,7 +22,7 @@
 - `kitty-use get-text`, `get-ansi`, and `screenshot` write artifacts for the managed terminal.
 - Visible-window screenshots capture directly when partly visible and use macOS Accessibility `AXRaise` when fully covered.
 - `kitty-use status` is human-readable by default; `--json` returns stable operational fields.
-- `kitty-use doctor` actively verifies tools, runtime state, and optional screencapture permission.
+- `kitty-use doctor` actively verifies tools, runtime state, optional screencapture permission, and macOS Accessibility permission.
 
 ## Checks
 

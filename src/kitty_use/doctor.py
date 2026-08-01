@@ -7,7 +7,7 @@ from typing import Any, Literal
 from kitty_use.constants import EXPECTED_RUNTIME_FILES, STATE_SCHEMA_VERSION
 from kitty_use.errors import CliError
 from kitty_use.kitty import controller_running, refresh_target_metadata
-from kitty_use.macos import main_display_bounds
+from kitty_use.macos import accessibility_probe, main_display_bounds
 from kitty_use.process import run_command, short_command_output
 from kitty_use.state import runtime_dir, state_path, validate_state_schema
 
@@ -50,7 +50,10 @@ def doctor(args: Any) -> None:
 
     section("Tools")
     tool_paths: dict[str, str | None] = {}
-    for name in ["kitty", "kitten", "screencapture"]:
+    tool_names = ["kitty", "kitten", "screencapture"]
+    if platform.system() == "Darwin":
+        tool_names.append("osascript")
+    for name in tool_names:
         path = shutil.which(name)
         tool_paths[name] = path
         if path:
@@ -156,6 +159,35 @@ def doctor(args: Any) -> None:
                     test_path.unlink()
             except OSError:
                 pass
+
+    section("Accessibility permission")
+    if platform.system() != "Darwin":
+        emit("info", "accessibility", "not required on this platform")
+    elif not tool_paths.get("osascript"):
+        emit("warn", "osascript", "not found on PATH", ["covered visible-window screenshots cannot be raised without focus"])
+    else:
+        emit(
+            "info",
+            "checking",
+            "querying System Events",
+            ["macOS may ask for Accessibility permission"],
+        )
+        result = accessibility_probe()
+        if result.returncode == 0:
+            emit("ok", "accessibility", "permission works")
+        else:
+            details = [line for line in [result.stderr.strip(), result.stdout.strip()] if line]
+            if not details:
+                details = ["System Events query failed"]
+            emit(
+                "warn",
+                "accessibility",
+                "permission not verified",
+                [
+                    *details,
+                    "Grant Accessibility permission to your terminal/app for covered --visible screenshots.",
+                ],
+            )
 
     print()
     if errors:

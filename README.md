@@ -28,13 +28,13 @@ For `--visible` screenshots of a fully covered window, the app/process that runs
 System Settings → Privacy & Security → Accessibility
 ```
 
-Check tools, runtime state, and Screen Recording permission:
+Check tools, runtime state, Screen Recording permission, and Accessibility permission:
 
 ```sh
 uv run kitty-use doctor
 ```
 
-`doctor` captures and discards a temporary 1×1 pixel screenshot, which may trigger the macOS Screen Recording permission prompt. To skip that active permission check:
+`doctor` captures and discards a temporary 1×1 pixel screenshot, which may trigger the macOS Screen Recording permission prompt. It also queries System Events, which may trigger the macOS Accessibility permission prompt. To skip only the active Screen Recording check:
 
 ```sh
 uv run kitty-use doctor --skip-screen-check

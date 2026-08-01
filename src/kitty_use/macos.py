@@ -249,8 +249,28 @@ def window_partly_visible(window_id: int) -> bool:
     return not is_rect_fully_covered(target, covers)
 
 
-def axraise_window(title: str) -> None:
+def run_osascript(script: str, args: list[str] | None = None) -> subprocess.CompletedProcess[str]:
     require_tool("osascript")
+    return subprocess.run(
+        ["osascript", "-", *(args or [])],
+        input=script,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+    )
+
+
+def accessibility_probe() -> subprocess.CompletedProcess[str]:
+    script = r'''
+tell application "System Events"
+  count of application processes
+end tell
+'''
+    return run_osascript(script)
+
+
+def axraise_window(title: str) -> None:
     script = r'''
 on run argv
   set targetTitle to item 1 of argv
@@ -270,14 +290,7 @@ on run argv
   end tell
 end run
 '''
-    result = subprocess.run(
-        ["osascript", "-", title],
-        input=script,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        check=False,
-    )
+    result = run_osascript(script, [title])
     if result.returncode != 0:
         details = result.stderr.strip() or result.stdout.strip() or "unknown AppleScript failure"
         raise CliError(

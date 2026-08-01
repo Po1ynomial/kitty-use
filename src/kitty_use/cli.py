@@ -37,7 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Daemon-first Kitty real-render harness CLI")
     sub = parser.add_subparsers(dest="command_name", required=True)
 
-    p = sub.add_parser("doctor", help="Check local harness prerequisites and screenshot permission")
+    p = sub.add_parser("doctor", help="Check local harness prerequisites and macOS permissions")
     p.add_argument(
         "--skip-screen-check",
         action="store_true",
