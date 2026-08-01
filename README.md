@@ -1,8 +1,8 @@
 # kitty-use
 
-`kitty-use` is a CLI tool for driving one real Kitty terminal and capturing what it renders.
+`kitty-use` is a CLI tool for driving a controlled Kitty instance and capturing what it renders.
 
-Use it to send text/key input to a managed Kitty terminal, read back plain text or ANSI output, and take macOS screenshots of the rendered terminal.
+Use it to send text/key input to Kitty's current active window, read back plain text or ANSI output, and take macOS screenshots of the current OS window.
 
 ## Install
 
@@ -74,6 +74,8 @@ Notes:
 - `get-text` writes to stdout by default.
 - `screenshot` writes `./screen.png` by default, or the path passed with `-o`.
 
+Commands follow Kitty's own active/focused OS window, tab, and window inside the controlled instance.
+
 ## Terminal modes
 
 ### Hidden panel mode
@@ -104,7 +106,7 @@ kitty-use send '{ctrl+c}'
 kitty-use send '{up}{enter}'
 ```
 
-Read terminal output:
+Read the current visible screen from Kitty's current active window:
 
 ```sh
 kitty-use get-text
@@ -124,12 +126,13 @@ Inspect and clean up:
 
 ```sh
 kitty-use status
+kitty-use status --verbose   # sanitized Kitty OS window/tab/window details
 kitty-use stop
 ```
 
 ## Send-script syntax
 
-`kitty-use send` treats ordinary characters as literal text and `{...}` as special key tokens. Use `{sleep:SECONDS}` to pause inside a simple send script.
+`kitty-use send` sends input to Kitty's current active window. It treats ordinary characters as literal text and `{...}` as special key tokens. Use `{sleep:SECONDS}` to pause inside a simple send script.
 
 Examples:
 
@@ -159,12 +162,11 @@ Common key tokens:
 kitty-use doctor [--skip-permission-check]
 kitty-use start [--restart] [--cwd DIR] [--shell SHELL] [--cols N] [--rows N] [--visible] [--json] [--config PATH | --isolated]
 kitty-use stop
-kitty-use status [--json]
+kitty-use status [--json] [--verbose]
 kitty-use send [--literal] SCRIPT
 kitty-use screenshot [-o FILE]
-kitty-use get-text [-o FILE] [--extent EXTENT] [--cursor] [--preserve-wraps]
-kitty-use get-ansi [-o FILE] [--extent EXTENT] [--cursor] [--preserve-wraps]
-kitty-use debug-ls [-o FILE]
+kitty-use get-text [-o FILE] [--cursor] [--preserve-wraps]
+kitty-use get-ansi [-o FILE] [--cursor] [--preserve-wraps]
 ```
 
 ## Troubleshooting

@@ -4,7 +4,7 @@ from typing import Any, Literal
 
 from kitty_use.constants import DEFAULT_SEND_SEGMENT_DELAY
 from kitty_use.errors import CliError
-from kitty_use.kitty import kitty_to, require_daemon_state
+from kitty_use.kitty import kitty_to, require_controller_state
 
 SegmentKind = Literal["text", "key", "sleep"]
 Segment = tuple[SegmentKind, str]
@@ -109,9 +109,8 @@ def parse_sleep_seconds(value: str) -> float:
 
 
 def send(args: Any) -> None:
-    state = require_daemon_state()
+    state = require_controller_state()
     socket = state["socket"]
-    match = f"id:{state['target_window_id']}"
     script = " ".join(args.script)
     if not script:
         return
@@ -123,9 +122,9 @@ def send(args: Any) -> None:
 
     for kind, value in segments:
         if kind == "text":
-            kitty_to(socket, ["send-text", "--match", match, value])
+            kitty_to(socket, ["send-text", value])
         elif kind == "key":
-            kitty_to(socket, ["send-key", "--match", match, value])
+            kitty_to(socket, ["send-key", value])
         elif kind == "sleep":
             time.sleep(parse_sleep_seconds(value))
         time.sleep(DEFAULT_SEND_SEGMENT_DELAY)

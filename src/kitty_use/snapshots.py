@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from kitty_use.kitty import kitty_to, require_daemon_state
+from kitty_use.kitty import kitty_to, require_controller_state
 
 
 def output_file(value: str | None, default_name: str) -> Path:
@@ -12,10 +12,9 @@ def output_file(value: str | None, default_name: str) -> Path:
 
 
 def write_text_snapshot(args: Any, *, ansi: bool) -> None:
-    state = require_daemon_state()
+    state = require_controller_state()
     socket = state["socket"]
-    match = f"id:{state['target_window_id']}"
-    command = ["get-text", "--match", match, "--extent", args.extent]
+    command = ["get-text", "--extent", "screen"]
     if ansi:
         command.append("--ansi")
     if args.cursor:

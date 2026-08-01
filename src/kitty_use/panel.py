@@ -11,17 +11,17 @@ from kitty_use.constants import (
     DEFAULT_PANEL_TOP,
     DEFAULT_PANEL_VERTICAL_OFFSET_GUESS,
     DEFAULT_START_TIMEOUT,
-    DEFAULT_TARGET_TITLE,
     DEFAULT_VISIBLE_PANEL_LEFT,
+    DEFAULT_WINDOW_TITLE,
     DEFAULT_WAIT_SECONDS,
 )
 from kitty_use.errors import CliError
 from kitty_use.kitty import (
     controller_running,
     kitty_to,
-    load_kitty_tree,
+    newest_window_id,
     normalize_socket,
-    refresh_target_metadata,
+    refresh_current_metadata,
     socket_file_from_address,
     wait_for_kitty,
 )
@@ -51,15 +51,12 @@ def default_panel_position(*, visible: bool) -> tuple[int, int]:
 
 def move_panel(state: dict[str, Any], margin_left: int, margin_top: int) -> dict[str, Any]:
     socket = state.get("socket")
-    target_id = state.get("target_window_id")
-    if not isinstance(socket, str) or not isinstance(target_id, int):
+    if not isinstance(socket, str):
         return state
     result = kitty_to(
         socket,
         [
             "resize-os-window",
-            "--match",
-            f"id:{target_id}",
             "--action=os-panel",
             "--incremental",
             "edge=none",
@@ -77,42 +74,14 @@ def move_panel(state: dict[str, Any], margin_left: int, margin_top: int) -> dict
 
 def set_panel_visibility(state: dict[str, Any], *, visible: bool) -> dict[str, Any]:
     socket = state.get("socket")
-    target_id = state.get("target_window_id")
-    if not isinstance(socket, str) or not isinstance(target_id, int):
+    if not isinstance(socket, str):
         return state
     action = "show" if visible else "hide"
-    result = kitty_to(socket, ["resize-os-window", "--match", f"id:{target_id}", "--action", action], check=False)
+    result = kitty_to(socket, ["resize-os-window", "--action", action], check=False)
     if result.returncode == 0:
         state["panel_visible"] = visible
         state["last_visibility_change_at"] = time.time()
     return state
-
-
-def sortable_window_time(window: dict[str, Any]) -> int:
-    value = window.get("created_at") or window.get("id") or 0
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str) and value.isdecimal():
-        try:
-            return int(value)
-        except ValueError:
-            return 0
-    return 0
-
-
-def find_initial_target_window(socket: str) -> int:
-    tree = load_kitty_tree(socket)
-    windows: list[dict[str, Any]] = []
-    for os_window in tree:
-        for tab in os_window.get("tabs", []):
-            windows.extend(tab.get("windows", []))
-    if not windows:
-        raise CliError("Kitty started but no terminal window was reported")
-    newest = max(windows, key=sortable_window_time)
-    window_id = newest.get("id")
-    if not isinstance(window_id, int):
-        raise CliError("Kitty reported a target window without an integer id")
-    return window_id
 
 
 def prepare_socket() -> str:
@@ -174,7 +143,7 @@ def start_panel_terminal(args: Any) -> dict[str, Any]:
     )
 
     wait_for_kitty(socket)
-    target_window_id = find_initial_target_window(socket)
+    created_window_id = newest_window_id(socket)
     state: dict[str, Any] = {
         "pid": process.pid,
         "socket": socket,
@@ -184,11 +153,11 @@ def start_panel_terminal(args: Any) -> dict[str, Any]:
         "backend": "panel",
         "config_mode": config_mode(args),
         "config": args.config,
-        "target_window_id": target_window_id,
-        "target_cwd": str(Path(args.cwd).resolve()),
-        "target_shell": args.shell,
-        "cols": args.cols,
-        "rows": args.rows,
+        "created_window_id": created_window_id,
+        "initial_cwd": str(Path(args.cwd).resolve()),
+        "initial_shell": args.shell,
+        "initial_columns": args.cols,
+        "initial_lines": args.rows,
         "margin_left": margin_left,
         "margin_top": margin_top,
         "sliver_px": DEFAULT_PANEL_SLIVER_PX,
@@ -200,7 +169,7 @@ def start_panel_terminal(args: Any) -> dict[str, Any]:
         state = set_panel_visibility(state, visible=False)
     else:
         state["panel_visible"] = True
-    return refresh_target_metadata(state, timeout=DEFAULT_START_TIMEOUT)
+    return refresh_current_metadata(state, timeout=DEFAULT_START_TIMEOUT)
 
 
 def start_window_terminal(args: Any) -> dict[str, Any]:
@@ -234,7 +203,7 @@ def start_window_terminal(args: Any) -> dict[str, Any]:
     )
 
     wait_for_kitty(socket)
-    controller_window_id = find_initial_target_window(socket)
+    controller_initial_window_id = newest_window_id(socket)
     launch = kitty_to(
         socket,
         [
@@ -243,23 +212,23 @@ def start_window_terminal(args: Any) -> dict[str, Any]:
             "--cwd",
             str(Path(args.cwd).resolve()),
             "--title",
-            DEFAULT_TARGET_TITLE,
+            DEFAULT_WINDOW_TITLE,
             "--os-window-title",
-            DEFAULT_TARGET_TITLE,
+            DEFAULT_WINDOW_TITLE,
             args.shell,
         ],
     )
     try:
-        target_window_id = int(launch.stdout.strip())
+        created_window_id = int(launch.stdout.strip())
     except ValueError as exc:
-        raise CliError(f"Kitty did not report a target window id after launch: {launch.stdout!r}") from exc
+        raise CliError(f"Kitty did not report a created window id after launch: {launch.stdout!r}") from exc
 
     kitty_to(
         socket,
         [
             "resize-os-window",
             "--match",
-            f"id:{target_window_id}",
+            f"id:{created_window_id}",
             "--unit=cells",
             "--width",
             str(args.cols),
@@ -277,17 +246,17 @@ def start_window_terminal(args: Any) -> dict[str, Any]:
         "backend": "window",
         "config_mode": config_mode(args),
         "config": args.config,
-        "controller_window_id": controller_window_id,
-        "target_window_id": target_window_id,
-        "target_cwd": str(Path(args.cwd).resolve()),
-        "target_shell": args.shell,
-        "cols": args.cols,
-        "rows": args.rows,
+        "controller_initial_window_id": controller_initial_window_id,
+        "created_window_id": created_window_id,
+        "initial_cwd": str(Path(args.cwd).resolve()),
+        "initial_shell": args.shell,
+        "initial_columns": args.cols,
+        "initial_lines": args.rows,
         "visible_mode": True,
-        "os_window_title": DEFAULT_TARGET_TITLE,
+        "os_window_title": DEFAULT_WINDOW_TITLE,
     }
     time.sleep(DEFAULT_WAIT_SECONDS)
-    return refresh_target_metadata(state, timeout=DEFAULT_START_TIMEOUT)
+    return refresh_current_metadata(state, timeout=DEFAULT_START_TIMEOUT)
 
 
 def start_daemon(args: Any) -> None:
@@ -302,16 +271,16 @@ def start_daemon(args: Any) -> None:
         state = {}
 
     if controller_running(state):
-        state = refresh_target_metadata(state)
-        if state.get("target_exists"):
+        state = refresh_current_metadata(state)
+        if state.get("has_current_window"):
             save_state(state)
-            print_status("kitty-use already running", state, running=True, as_json=args.json)
+            print_status("kitty-use already running", state, running=True, as_json=args.json, verbose=False)
             return
         stop_daemon(args, quiet=True)
 
     state = start_window_terminal(args) if args.visible else start_panel_terminal(args)
     save_state(state)
-    print_status("kitty-use started", state, running=True, as_json=args.json)
+    print_status("kitty-use started", state, running=True, as_json=args.json, verbose=False)
 
 
 def stop_daemon(_args: Any, *, quiet: bool = False) -> None:
@@ -330,9 +299,6 @@ def stop_daemon(_args: Any, *, quiet: bool = False) -> None:
         return
 
     socket = state["socket"]
-    target_id = state.get("target_window_id")
-    if isinstance(target_id, int):
-        kitty_to(socket, ["close-window", "--match", f"id:{target_id}", "--ignore-no-match"], check=False)
     kitty_to(socket, ["close-window", "--match", "all", "--ignore-no-match"], check=False)
 
     pid = state.get("pid")

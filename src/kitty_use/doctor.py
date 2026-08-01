@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from kitty_use.constants import EXPECTED_RUNTIME_FILES, STATE_SCHEMA_VERSION
 from kitty_use.errors import CliError
-from kitty_use.kitty import controller_running, refresh_target_metadata
+from kitty_use.kitty import controller_running, refresh_current_metadata
 from kitty_use.macos import accessibility_probe, main_display_bounds
 from kitty_use.process import run_command, short_command_output
 from kitty_use.state import runtime_dir, state_path, validate_state_schema
@@ -102,16 +102,17 @@ def doctor(args: Any) -> None:
 
     if state:
         if controller_running(state):
-            refreshed = refresh_target_metadata(dict(state))
+            refreshed = refresh_current_metadata(dict(state))
             platform_window_id = refreshed.get("platform_window_id")
-            target_window_id = refreshed.get("target_window_id")
+            current_os_window_id = refreshed.get("current_os_window_id")
+            current_tab_id = refreshed.get("current_tab_id")
+            current_window_id = refreshed.get("current_window_id")
             emit("ok", "daemon", "running")
-            if isinstance(target_window_id, int):
-                value = f"window id {target_window_id}"
+            if isinstance(current_window_id, int):
+                value = f"os window {current_os_window_id}, tab {current_tab_id}, window {current_window_id}"
                 if isinstance(platform_window_id, int):
                     value += f", platform window id {platform_window_id}"
-                label = "target panel" if refreshed.get("backend") == "panel" else "target window"
-                emit("ok", label, value)
+                emit("ok", "current", value)
         else:
             emit("warn", "daemon", "not running", ["state.json exists but the saved Kitty socket is not responding"])
     else:

@@ -8,6 +8,10 @@
 
 ## Done
 
+- [x] Remove public `--extent` passthrough from `get-text`/`get-ansi`
+- [x] Refactor state/commands around Kitty's active OS window/tab/window focus model
+- [x] Replace raw `debug-ls` with sanitized hierarchy-aware `status --verbose`
+- [x] Record Kitty OS window/tab/window terminology
 - [x] Print argparse help for bare `kitty-use`
 - [x] Rename doctor skip flag to skip all active permission checks
 - [x] Rewrite README as a user-facing CLI guide
