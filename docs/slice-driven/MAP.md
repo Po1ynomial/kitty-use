@@ -1,0 +1,32 @@
+# Map
+
+## Current Shape
+
+- `src/kitty_use/cli.py` — argparse parser and command dispatch; package script entrypoint calls `main`.
+- `src/kitty_use/panel.py` — Kitty panel lifecycle: start, stop, move, visibility, default shell/position.
+- `src/kitty_use/kitty.py` — `kitten @` remote-control helpers and target window metadata refresh.
+- `src/kitty_use/state.py` — XDG runtime paths, state schema validation, load/save/cleanup.
+- `src/kitty_use/capture.py` — screenshot command flow.
+- `src/kitty_use/macos.py` — CoreGraphics display/window bounds helpers.
+- `src/kitty_use/send_script.py` — `{key}` and `{sleep:SECONDS}` parsing plus send command.
+- `src/kitty_use/snapshots.py` — get-text/get-ansi snapshot commands and output path helper.
+- `src/kitty_use/status.py` — human-readable and JSON status formatting.
+- `src/kitty_use/doctor.py` — prerequisite, runtime, and screenshot permission checks.
+- `src/kitty_use/__init__.py` and `src/kitty_use/__main__.py` — thin entrypoints.
+
+## Current Behavior
+
+- `kitty-use start` creates one hidden Kitty panel daemon using user config by default or `--isolated`.
+- `kitty-use send` sends text, key tokens, and `{sleep:SECONDS}` pauses to the managed panel.
+- `kitty-use get-text`, `get-ansi`, and `screenshot` write artifacts for the managed terminal.
+- `kitty-use status` is human-readable by default; `--json` returns stable operational fields.
+- `kitty-use doctor` actively verifies tools, runtime state, and optional screencapture permission.
+
+## Checks
+
+- `uv run python -m compileall src`
+- `uv run kitty-use doctor --skip-screen-check`
+- `uv run kitty-use start --restart --isolated --cols 80 --rows 24`
+- `uv run kitty-use send 'echo ok{enter}{sleep:0.1}'`
+- `uv run kitty-use get-text -o /tmp/kitty-use.txt`
+- `uv run kitty-use stop`
