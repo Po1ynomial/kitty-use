@@ -1,101 +1,130 @@
 # kitty-use
 
-Prototype CLI harness for driving one real Kitty terminal renderer.
+`kitty-use` is a CLI tool for driving one real Kitty terminal and capturing what it renders.
 
-It starts one managed Kitty terminal, sends text/key operations to it, exports screen text/ANSI, captures pixels through macOS `screencapture`, and cleans up.
+Use it to send text/key input to a managed Kitty terminal, read back plain text or ANSI output, and take macOS screenshots of the rendered terminal.
 
-By default, the managed terminal is a hidden Kitty **panel**. When taking a screenshot, `kitty-use` recalculates the current display size, measures the panel's actual macOS window offset, moves the panel so only a 1×1 pixel corner is on-screen at the bottom-right, briefly shows it to force fresh rendering, captures it, then hides it again.
+## Install
 
-With `start --visible`, the managed terminal is a normal draggable Kitty OS window launched from a hidden controller process. If that visible window is fully covered during screenshot, `kitty-use` uses macOS Accessibility `AXRaise` to bring it forward without taking keyboard focus before capturing.
+From this checkout:
+
+```sh
+uv tool install .
+```
+
+For development, install it editable so local source changes are reflected immediately:
+
+```sh
+uv tool install -e . --force
+```
+
+After installation, run the CLI directly:
+
+```sh
+kitty-use --help
+```
 
 ## Requirements
 
-- `kitty`
-- `kitten`
+- macOS
+- `kitty` and `kitten` on `PATH`
 - macOS `screencapture` for screenshots
-- macOS Accessibility permission when `--visible` screenshots need to raise a fully covered window
-- `uv` for running this Python package
+- `uv` for installing from this checkout
 
-For screenshots on macOS, the app/process that runs `kitty-use` must have Screen Recording permission:
+For screenshots, the terminal/app that runs `kitty-use` must have Screen Recording permission:
 
-```text
 System Settings → Privacy & Security → Screen & System Audio Recording
-```
 
-For `--visible` screenshots of a fully covered window, the app/process that runs `kitty-use` may also need Accessibility permission:
+For covered `--visible` window screenshots, the terminal/app that runs `kitty-use` may also need Accessibility permission:
 
-```text
 System Settings → Privacy & Security → Accessibility
-```
 
-Check tools, runtime state, Screen Recording permission, and Accessibility permission:
-
-```sh
-uv run kitty-use doctor
-```
-
-`doctor` captures and discards a temporary 1×1 pixel screenshot, which may trigger the macOS Screen Recording permission prompt. It also queries System Events, which may trigger the macOS Accessibility permission prompt. To skip only the active Screen Recording check:
+Run doctor first to check tools, runtime state, Screen Recording permission, and Accessibility permission:
 
 ```sh
-uv run kitty-use doctor --skip-screen-check
+kitty-use doctor
 ```
 
-## Daemon workflow
+`doctor` captures and discards a temporary 1×1 pixel screenshot, which may trigger the macOS Screen Recording permission prompt. It also queries System Events, which may trigger the macOS Accessibility permission prompt.
 
-Start one managed hidden Kitty panel. By default this loads your normal Kitty config and hides the panel after launch:
+To skip only the active Screen Recording check:
 
 ```sh
-uv run kitty-use start --cols 100 --rows 30
+kitty-use doctor --skip-screen-check
 ```
 
-For human inspection, start a normal draggable Kitty window:
+## Quick start: drive Vim in a visible Kitty window
+
+This example starts a visible managed Kitty window, opens Vim, writes in a buffer, captures text and pixels, then stops the managed terminal.
 
 ```sh
-uv run kitty-use start --visible --cols 100 --rows 30
+kitty-use start --restart --visible --isolated --cols 100 --rows 30
+kitty-use send 'vim{enter}'
+kitty-use send 'iHello from kitty-use.{esc}'
+kitty-use get-text
+kitty-use screenshot # writes to ./screen.png
+kitty-use send ':q!{enter}'
+kitty-use stop
 ```
 
-For deterministic/no-user-config runs, ignore `~/.config/kitty/kitty.conf`:
+Notes:
+
+- `--visible` uses a normal draggable Kitty window for human inspection.
+- `--isolated` starts Kitty with `--config NONE`, which avoids surprises from local Kitty config.
+- `get-text` writes to stdout by default.
+- `screenshot` writes `./screen.png` by default, or the path passed with `-o`.
+
+## Terminal modes
+
+### Hidden panel mode
+
+The default mode starts a hidden Kitty panel. Use this when you want automated terminal rendering/capture without a normal visible window.
 
 ```sh
-uv run kitty-use start --isolated --cols 100 --rows 30
+kitty-use start --restart --isolated --cols 100 --rows 30
 ```
 
-Send text and special keys:
+### Visible window mode
+
+Visible mode starts a normal draggable Kitty OS window from a hidden controller process. Use this when a human should inspect or reposition the terminal.
 
 ```sh
-uv run kitty-use send "nvim example.txt{enter}"
-uv run kitty-use send "iThis sentence was typed by the kitty-use harness."
+kitty-use start --restart --visible --isolated --cols 100 --rows 30
 ```
 
-Capture artifacts. For the hidden panel backend, `screenshot` briefly shows a 1×1 bottom-right panel corner, captures, then hides it again. For `--visible`, it captures the normal Kitty window directly and raises it without focus only when fully covered. `get-text` and `get-ansi` write to stdout by default; pass `-o` to write a file:
+When a visible window is fully covered, `screenshot` uses macOS Accessibility `AXRaise` to refresh it without taking keyboard focus before capture.
+
+## Common tasks
+
+Send shell input or keys:
 
 ```sh
-uv run kitty-use screenshot              # ./screen.png
-uv run kitty-use get-text                # stdout
-uv run kitty-use get-ansi                # stdout
-uv run kitty-use screenshot -o /tmp/a.png
-uv run kitty-use get-text -o /tmp/a.txt
-uv run kitty-use get-ansi -o /tmp/a.ansi
+kitty-use send 'echo hello{enter}'
+kitty-use send '{ctrl+c}'
+kitty-use send '{up}{enter}'
 ```
 
-Stop Neovim and quit Kitty:
+Read terminal output:
 
 ```sh
-uv run kitty-use send "{esc}:wq{enter}"
-uv run kitty-use stop
+kitty-use get-text
+kitty-use get-text -o screen.txt
+kitty-use get-ansi
+kitty-use get-ansi -o screen.ansi
 ```
 
-## Verified Neovim example
+Capture pixels:
 
 ```sh
-uv run kitty-use start --restart --cols 100 --rows 30
-uv run kitty-use send "nvim example.txt{enter}"
-uv run kitty-use send "iThis sentence was typed by the kitty-use harness."
-uv run kitty-use screenshot -o /tmp/kitty-use-nvim/screen.png
-uv run kitty-use get-text -o /tmp/kitty-use-nvim/screen.txt
-uv run kitty-use get-ansi -o /tmp/kitty-use-nvim/screen.ansi
-uv run kitty-use send "{esc}:wq{enter}"
-uv run kitty-use stop
+kitty-use screenshot
+kitty-use screenshot -o screen.png
+```
+
+Inspect and clean up:
+
+```sh
+kitty-use status
+kitty-use stop
 ```
 
 ## Send-script syntax
@@ -105,12 +134,12 @@ uv run kitty-use stop
 Examples:
 
 ```sh
-uv run kitty-use send "echo hello{enter}"
-uv run kitty-use send "{ctrl+c}"
-uv run kitty-use send "{up}{enter}"
-uv run kitty-use send "make test{enter}{sleep:1.5}{ctrl+c}"
-uv run kitty-use send "{{literal braces}}"
-uv run kitty-use send --literal "{not a special token}"
+kitty-use send 'echo hello{enter}'
+kitty-use send '{ctrl+c}'
+kitty-use send '{up}{enter}'
+kitty-use send 'make test{enter}{sleep:1.5}{ctrl+c}'
+kitty-use send '{{literal braces}}'
+kitty-use send --literal '{not a special token}'
 ```
 
 Common key tokens:
@@ -122,13 +151,9 @@ Common key tokens:
 {ctrl+c} {ctrl+d} {alt+x}
 ```
 
-Sleep token:
+`{sleep:1.5}` sleeps for 1.5 seconds before inputting the next character.
 
-```text
-{sleep:1} {sleep:1.5}
-```
-
-## Commands
+## Command reference
 
 ```text
 kitty-use doctor [--skip-screen-check]
@@ -142,17 +167,41 @@ kitty-use get-ansi [-o FILE] [--extent EXTENT] [--cursor] [--preserve-wraps]
 kitty-use debug-ls [-o FILE]
 ```
 
-## Design notes
+## Troubleshooting
 
-- Users do not pass Kitty window ids manually.
-- There is one global daemon instance per user.
-- Default backend is `panel`: `kitten panel --edge=none --layer=overlay --focus-policy=not-allowed`.
-- `--visible` backend is `window`: a hidden Kitty controller plus a normal draggable Kitty OS window.
-- Default operation keeps the panel hidden. Screenshots briefly expose a measured 1×1 bottom-right pixel to force fresh rendering.
-- Default config mode is `user`: Kitty loads its normal config files, such as `~/.config/kitty/kitty.conf`.
-- Use `--isolated` to run with `--config NONE`.
-- `screenshot` uses macOS `screencapture -l <platform_window_id>`.
-- Panel screenshots measure the current panel offset and temporarily show the panel at the current display's bottom-right 1×1 position.
-- Visible-window screenshots capture directly when the window is at least partly visible; when fully covered, they use Accessibility `AXRaise` to refresh rendering without moving keyboard focus.
-- Fully hidden/minimized/covered windows can produce blank/stale pixels on macOS; the panel and visible-window strategies avoid that in different ways.
-- This is daemon mode only. A deterministic tape/script mode can be layered on later.
+### `doctor` reports Screen Recording failure
+
+Grant Screen Recording permission to the terminal/app running `kitty-use`, restart that terminal/app, then rerun:
+
+```sh
+kitty-use doctor
+```
+
+### `doctor` warns about Accessibility
+
+Grant Accessibility permission to the terminal/app running `kitty-use` if you need reliable screenshots of fully covered `--visible` windows.
+
+### The daemon state is stale
+
+Restart the managed Kitty terminal:
+
+```sh
+kitty-use start --restart
+```
+
+Or discard runtime state:
+
+```sh
+kitty-use stop
+```
+
+
+## Development
+
+Run from the source tree without installing:
+
+```sh
+uv run kitty-use --help
+```
+
+Research notes and macOS/Kitty experiment records live under `docs/info/`.

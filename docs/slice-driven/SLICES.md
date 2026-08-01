@@ -8,6 +8,7 @@
 
 ## Done
 
+- [x] Rewrite README as a user-facing CLI guide
 - [x] Change `get-text`/`get-ansi` to stdout by default
 - [x] Add Accessibility permission check to `doctor`
 - [x] Implement `start --visible` as a normal Kitty OS window backend
