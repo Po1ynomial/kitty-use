@@ -117,77 +117,79 @@ def doctor(args: Any) -> None:
     else:
         emit("info", "daemon", "not running")
 
-    section("Screenshot permission")
-    if args.skip_screen_check:
-        emit("info", "screencapture", "skipped by --skip-screen-check")
-    elif platform.system() != "Darwin":
-        emit("error", "backend", "unsupported", ["screenshots currently require macOS screencapture"])
-    elif not tool_paths.get("screencapture"):
-        emit("error", "screencapture", "not found on PATH")
+    if args.skip_permission_check:
+        section("Permissions")
+        emit("info", "permissions", "skipped by --skip-permission-check")
     else:
-        emit(
-            "info",
-            "checking",
-            "capturing a temporary 1×1 pixel",
-            ["macOS may ask for Screen Recording permission"],
-        )
-        display_x, display_y, _, _ = main_display_bounds()
-        test_path = runtime / "doctor-screencapture.png"
-        result = run_command(
-            ["screencapture", "-x", "-R", f"{display_x},{display_y},1,1", str(test_path)],
-            check=False,
-        )
-        try:
-            if result.returncode == 0 and test_path.exists() and test_path.stat().st_size > 0:
-                emit("ok", "screencapture", "permission works")
+        section("Screenshot permission")
+        if platform.system() != "Darwin":
+            emit("error", "backend", "unsupported", ["screenshots currently require macOS screencapture"])
+        elif not tool_paths.get("screencapture"):
+            emit("error", "screencapture", "not found on PATH")
+        else:
+            emit(
+                "info",
+                "checking",
+                "capturing a temporary 1×1 pixel",
+                ["macOS may ask for Screen Recording permission"],
+            )
+            display_x, display_y, _, _ = main_display_bounds()
+            test_path = runtime / "doctor-screencapture.png"
+            result = run_command(
+                ["screencapture", "-x", "-R", f"{display_x},{display_y},1,1", str(test_path)],
+                check=False,
+            )
+            try:
+                if result.returncode == 0 and test_path.exists() and test_path.stat().st_size > 0:
+                    emit("ok", "screencapture", "permission works")
+                else:
+                    details = [line for line in [result.stderr.strip(), result.stdout.strip()] if line]
+                    if not details:
+                        details = ["no image was written"]
+                    emit(
+                        "error",
+                        "screencapture",
+                        "capture failed",
+                        [
+                            *details,
+                            "Grant Screen Recording permission to your terminal/app, then rerun doctor.",
+                        ],
+                    )
+            finally:
+                try:
+                    if test_path.exists():
+                        test_path.unlink()
+                except OSError:
+                    pass
+
+        section("Accessibility permission")
+        if platform.system() != "Darwin":
+            emit("info", "accessibility", "not required on this platform")
+        elif not tool_paths.get("osascript"):
+            emit("warn", "osascript", "not found on PATH", ["covered visible-window screenshots cannot be raised without focus"])
+        else:
+            emit(
+                "info",
+                "checking",
+                "querying System Events",
+                ["macOS may ask for Accessibility permission"],
+            )
+            result = accessibility_probe()
+            if result.returncode == 0:
+                emit("ok", "accessibility", "permission works")
             else:
                 details = [line for line in [result.stderr.strip(), result.stdout.strip()] if line]
                 if not details:
-                    details = ["no image was written"]
+                    details = ["System Events query failed"]
                 emit(
-                    "error",
-                    "screencapture",
-                    "capture failed",
+                    "warn",
+                    "accessibility",
+                    "permission not verified",
                     [
                         *details,
-                        "Grant Screen Recording permission to your terminal/app, then rerun doctor.",
+                        "Grant Accessibility permission to your terminal/app for covered --visible screenshots.",
                     ],
                 )
-        finally:
-            try:
-                if test_path.exists():
-                    test_path.unlink()
-            except OSError:
-                pass
-
-    section("Accessibility permission")
-    if platform.system() != "Darwin":
-        emit("info", "accessibility", "not required on this platform")
-    elif not tool_paths.get("osascript"):
-        emit("warn", "osascript", "not found on PATH", ["covered visible-window screenshots cannot be raised without focus"])
-    else:
-        emit(
-            "info",
-            "checking",
-            "querying System Events",
-            ["macOS may ask for Accessibility permission"],
-        )
-        result = accessibility_probe()
-        if result.returncode == 0:
-            emit("ok", "accessibility", "permission works")
-        else:
-            details = [line for line in [result.stderr.strip(), result.stdout.strip()] if line]
-            if not details:
-                details = ["System Events query failed"]
-            emit(
-                "warn",
-                "accessibility",
-                "permission not verified",
-                [
-                    *details,
-                    "Grant Accessibility permission to your terminal/app for covered --visible screenshots.",
-                ],
-            )
 
     print()
     if errors:

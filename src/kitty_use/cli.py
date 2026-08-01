@@ -42,9 +42,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("doctor", help="Check local harness prerequisites and macOS permissions")
     p.add_argument(
-        "--skip-screen-check",
+        "--skip-permission-check",
         action="store_true",
-        help="Do not run the temporary 1×1 screencapture permission check",
+        help="Do not run active macOS permission checks that may trigger prompts",
     )
     p.set_defaults(func=doctor)
 

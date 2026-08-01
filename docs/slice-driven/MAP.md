@@ -23,12 +23,12 @@
 - `kitty-use get-text` and `get-ansi` write managed terminal snapshots to stdout by default or to a file with `-o`.
 - Visible-window screenshots capture directly when partly visible and use macOS Accessibility `AXRaise` when fully covered.
 - `kitty-use status` is human-readable by default; `--json` returns stable operational fields.
-- `kitty-use doctor` actively verifies tools, runtime state, optional screencapture permission, and macOS Accessibility permission.
+- `kitty-use doctor` verifies tools, runtime state, and macOS permissions; `--skip-permission-check` skips active Screen Recording and Accessibility probes.
 
 ## Checks
 
 - `uv run python -m compileall src`
-- `uv run kitty-use doctor --skip-screen-check`
+- `uv run kitty-use doctor --skip-permission-check`
 - `uv run kitty-use start --restart --isolated --cols 80 --rows 24`
 - `uv run kitty-use start --restart --visible --isolated --cols 80 --rows 24`
 - `uv run kitty-use send 'echo ok{enter}{sleep:0.1}'`

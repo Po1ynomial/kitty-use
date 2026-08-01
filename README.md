@@ -47,10 +47,10 @@ kitty-use doctor
 
 `doctor` captures and discards a temporary 1×1 pixel screenshot, which may trigger the macOS Screen Recording permission prompt. It also queries System Events, which may trigger the macOS Accessibility permission prompt.
 
-To skip only the active Screen Recording check:
+To skip active permission checks that may trigger macOS prompts:
 
 ```sh
-kitty-use doctor --skip-screen-check
+kitty-use doctor --skip-permission-check
 ```
 
 ## Quick start: drive Vim in a visible Kitty window
@@ -156,7 +156,7 @@ Common key tokens:
 ## Command reference
 
 ```text
-kitty-use doctor [--skip-screen-check]
+kitty-use doctor [--skip-permission-check]
 kitty-use start [--restart] [--cwd DIR] [--shell SHELL] [--cols N] [--rows N] [--visible] [--json] [--config PATH | --isolated]
 kitty-use stop
 kitty-use status [--json]
@@ -194,7 +194,6 @@ Or discard runtime state:
 ```sh
 kitty-use stop
 ```
-
 
 ## Development
 
