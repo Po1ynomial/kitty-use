@@ -6,6 +6,7 @@ from kitty_use.doctor import doctor
 from kitty_use.errors import CliError
 from kitty_use.panel import default_shell, start_daemon, stop_daemon
 from kitty_use.send_script import send
+from kitty_use.shell import DEFAULT_SHELL_INTERVAL, DEFAULT_SHELL_TIMEOUT, shell
 from kitty_use.snapshots import get_ansi, get_text
 from kitty_use.status import status
 from kitty_use.wait import DEFAULT_STABLE_SECONDS, DEFAULT_WAIT_INTERVAL, DEFAULT_WAIT_TIMEOUT, wait
@@ -52,6 +53,14 @@ def build_parser() -> ArgumentParser:
     p.add_argument("--literal", action="store_true", help="Do not parse {special} key tokens")
     p.add_argument("script", help="Text/script to send, e.g. 'vim file{enter}'")
     p.set_defaults(func=send)
+
+    p = sub.add_parser("shell", help="Run a command at the current Kitty shell prompt")
+    p.add_argument("command", help="Shell command to run, e.g. 'make test'")
+    p.add_argument("--timeout", type=float, default=DEFAULT_SHELL_TIMEOUT, help="Maximum seconds to wait for the shell to become idle")
+    p.add_argument("--interval", type=float, default=DEFAULT_SHELL_INTERVAL, help="Seconds between shell state observations")
+    p.add_argument("--no-wait", action="store_true", help="Send the command and return without waiting for completion")
+    p.add_argument("--force", action="store_true", help="Bypass shell prompt and alternate-screen safety checks")
+    p.set_defaults(func=shell)
 
     p = sub.add_parser("wait", help="Wait for time, text, or visible-screen settling")
     wait_sub = p.add_subparsers(dest="wait_mode", required=True)

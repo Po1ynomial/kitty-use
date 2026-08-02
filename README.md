@@ -64,7 +64,7 @@ kitty-use wait stable
 kitty-use send 'iHello from kitty-use.{esc}'
 kitty-use wait stable
 kitty-use get-text
-kitty-use screenshot /tmp/kitty-use-demo.png
+kitty-use screenshot /tmp/image.png
 kitty-use send ':q!{enter}'
 kitty-use stop
 ```
@@ -100,10 +100,25 @@ When a visible window is fully covered, `screenshot` uses macOS Accessibility `A
 
 ## Common tasks
 
-Send shell input or keys:
+Run shell commands when the current Kitty window is at a shell prompt:
 
 ```sh
-kitty-use send 'echo hello{enter}'
+kitty-use shell 'echo hello'
+kitty-use shell 'make test' --timeout 60
+```
+
+`shell` waits for the shell prompt to return. For persistent or interactive commands such as Vim, Less, Tmux, REPLs, servers, and file watchers, use `--no-wait`, then inspect and interact with the program separately:
+
+```sh
+kitty-use shell --no-wait 'vim README.md'
+kitty-use wait stable
+kitty-use screenshot tmp/vim.png
+kitty-use send ':q!{enter}'
+```
+
+`shell` checks Kitty's current window before typing: it refuses by default in alternate-screen TUIs and when the foreground process does not look like an idle shell. It prefers Kitty's shell prompt state when available, falls back to foreground-process idleness when needed, and uses Kitty's last command exit status when available. Use `send` for raw TUI keys or non-shell input:
+
+```sh
 kitty-use send '{ctrl+c}'
 kitty-use send '{up}{enter}'
 ```
@@ -117,7 +132,7 @@ kitty-use wait stable
 kitty-use wait seconds 0.5
 ```
 
-`wait stable` means the visible text stopped changing for a short period. It is useful for UI settling, but it does **not** prove that a silent long-running command has completed. Prefer `wait text`/`wait gone` when there is a visible completion condition.
+`wait stable` means the visible text stopped changing for a short period. It is useful for UI settling, but it does **not** prove that a silent long-running command has completed. Use `shell` for shell-command completion, and prefer `wait text`/`wait gone` when there is a visible completion condition.
 
 Read the current visible screen from Kitty's current active window:
 
@@ -139,8 +154,8 @@ Screenshot-first inspection loop:
 ```sh
 kitty-use send '{down}{enter}'
 kitty-use wait stable
-kitty-use screenshot tmp/step-01.png
-kitty-use get-text -o tmp/step-01.txt
+kitty-use screenshot tmp/screen.png
+kitty-use get-text -o tmp/screen.txt
 ```
 
 Inspect and clean up:
@@ -185,6 +200,7 @@ kitty-use start [--restart] [--cwd DIR] [--shell SHELL] [--cols N] [--rows N] [-
 kitty-use stop
 kitty-use status [--json] [--verbose]
 kitty-use send [--literal] SCRIPT
+kitty-use shell [--timeout SECONDS] [--interval SECONDS] [--no-wait] [--force] COMMAND
 kitty-use wait {seconds,text,gone,stable} ...
 kitty-use screenshot FILE
 kitty-use get-text [-o FILE] [--cursor] [--preserve-wraps]

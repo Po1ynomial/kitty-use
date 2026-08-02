@@ -4,10 +4,11 @@
 
 - [ ] Add a lightweight smoke script for the settled CLI workflow
 - [ ] Add focused tests for send-script parsing and state validation
-- [ ] Consider a `shell` subcommand for sending shell commands with Enter/timeout helpers
 
 ## Done
 
+- [x] Document `shell --no-wait` for persistent interactive commands
+- [x] Add native-state `shell` command for shell prompt commands
 - [x] Add `wait` command with explicit stable-is-not-done documentation
 - [x] Make screenshot output path required and clean up positional argument handling
 - [x] Remove public `--extent` passthrough from `get-text`/`get-ansi`
