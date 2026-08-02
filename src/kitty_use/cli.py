@@ -8,6 +8,7 @@ from kitty_use.panel import default_shell, start_daemon, stop_daemon
 from kitty_use.send_script import send
 from kitty_use.snapshots import get_ansi, get_text
 from kitty_use.status import status
+from kitty_use.wait import DEFAULT_STABLE_SECONDS, DEFAULT_WAIT_INTERVAL, DEFAULT_WAIT_TIMEOUT, wait
 
 
 def add_start_config_args(parser: ArgumentParser) -> None:
@@ -51,6 +52,24 @@ def build_parser() -> ArgumentParser:
     p.add_argument("--literal", action="store_true", help="Do not parse {special} key tokens")
     p.add_argument("script", help="Text/script to send, e.g. 'vim file{enter}'")
     p.set_defaults(func=send)
+
+    p = sub.add_parser("wait", help="Wait for time, text, or visible-screen settling")
+    wait_sub = p.add_subparsers(dest="wait_mode", required=True)
+    p_wait = wait_sub.add_parser("seconds", help="Sleep for an exact number of seconds")
+    p_wait.add_argument("seconds", type=float, help="Seconds to sleep")
+    p_wait = wait_sub.add_parser("text", help="Wait until literal text appears on the visible screen")
+    p_wait.add_argument("pattern", help="Literal text to wait for")
+    p_wait.add_argument("--timeout", type=float, default=DEFAULT_WAIT_TIMEOUT, help="Maximum seconds to wait")
+    p_wait.add_argument("--interval", type=float, default=DEFAULT_WAIT_INTERVAL, help="Seconds between observations")
+    p_wait = wait_sub.add_parser("gone", help="Wait until literal text disappears from the visible screen")
+    p_wait.add_argument("pattern", help="Literal text to wait until absent")
+    p_wait.add_argument("--timeout", type=float, default=DEFAULT_WAIT_TIMEOUT, help="Maximum seconds to wait")
+    p_wait.add_argument("--interval", type=float, default=DEFAULT_WAIT_INTERVAL, help="Seconds between observations")
+    p_wait = wait_sub.add_parser("stable", help="Wait until visible text stops changing; this does not prove command completion")
+    p_wait.add_argument("--timeout", type=float, default=DEFAULT_WAIT_TIMEOUT, help="Maximum seconds to wait")
+    p_wait.add_argument("--interval", type=float, default=DEFAULT_WAIT_INTERVAL, help="Seconds between observations")
+    p_wait.add_argument("--stable-for", type=float, default=DEFAULT_STABLE_SECONDS, help="Seconds the visible text must stay unchanged")
+    p.set_defaults(func=wait)
 
     p = sub.add_parser("screenshot", help="Capture current Kitty OS window pixels to file")
     p.add_argument("output", help="Output image path")

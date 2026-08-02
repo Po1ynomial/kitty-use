@@ -8,6 +8,7 @@
 
 ## Done
 
+- [x] Add `wait` command with explicit stable-is-not-done documentation
 - [x] Make screenshot output path required and clean up positional argument handling
 - [x] Remove public `--extent` passthrough from `get-text`/`get-ansi`
 - [x] Refactor state/commands around Kitty's active OS window/tab/window focus model

@@ -60,7 +60,9 @@ This example starts a visible managed Kitty window, opens Vim, writes in a buffe
 ```sh
 kitty-use start --restart --visible --isolated --cols 100 --rows 30
 kitty-use send 'vim{enter}'
+kitty-use wait stable
 kitty-use send 'iHello from kitty-use.{esc}'
+kitty-use wait stable
 kitty-use get-text
 kitty-use screenshot /tmp/kitty-use-demo.png
 kitty-use send ':q!{enter}'
@@ -106,6 +108,17 @@ kitty-use send '{ctrl+c}'
 kitty-use send '{up}{enter}'
 ```
 
+Wait for observable state before capturing:
+
+```sh
+kitty-use wait text 'hello'
+kitty-use wait gone 'Loading'
+kitty-use wait stable
+kitty-use wait seconds 0.5
+```
+
+`wait stable` means the visible text stopped changing for a short period. It is useful for UI settling, but it does **not** prove that a silent long-running command has completed. Prefer `wait text`/`wait gone` when there is a visible completion condition.
+
 Read the current visible screen from Kitty's current active window:
 
 ```sh
@@ -119,6 +132,15 @@ Capture pixels:
 
 ```sh
 kitty-use screenshot screen.png
+```
+
+Screenshot-first inspection loop:
+
+```sh
+kitty-use send '{down}{enter}'
+kitty-use wait stable
+kitty-use screenshot tmp/step-01.png
+kitty-use get-text -o tmp/step-01.txt
 ```
 
 Inspect and clean up:
@@ -163,6 +185,7 @@ kitty-use start [--restart] [--cwd DIR] [--shell SHELL] [--cols N] [--rows N] [-
 kitty-use stop
 kitty-use status [--json] [--verbose]
 kitty-use send [--literal] SCRIPT
+kitty-use wait {seconds,text,gone,stable} ...
 kitty-use screenshot FILE
 kitty-use get-text [-o FILE] [--cursor] [--preserve-wraps]
 kitty-use get-ansi [-o FILE] [--cursor] [--preserve-wraps]
