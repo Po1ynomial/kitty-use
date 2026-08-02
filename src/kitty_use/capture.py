@@ -8,7 +8,7 @@ from kitty_use.kitty import refresh_current_metadata, require_controller_state
 from kitty_use.macos import axraise_window, window_bounds, window_partly_visible
 from kitty_use.panel import bottom_right_panel_position, move_panel, set_panel_visibility
 from kitty_use.process import require_tool, run_command
-from kitty_use.snapshots import output_file
+from kitty_use.snapshots import ensure_output_path
 from kitty_use.state import save_state
 
 
@@ -22,15 +22,14 @@ def require_platform_window_id(state: dict[str, Any]) -> int:
     return platform_window_id
 
 
-def capture_platform_window(platform_window_id: int, output: str | None) -> None:
-    path = output_file(output, "screen.png")
+def capture_platform_window(platform_window_id: int, output: str) -> None:
+    path = ensure_output_path(output)
     try:
         run_command(["screencapture", "-x", "-l", str(platform_window_id), str(path)])
     except CliError as exc:
         raise CliError(
             "screencapture failed. Run `kitty-use doctor` to verify Screen Recording permission. "
             "If permission was just granted, restart your terminal/app and try again. "
-            "If doctor passes, run `kitty-use start --restart` to recreate the instance."
         ) from exc
     print(path)
 

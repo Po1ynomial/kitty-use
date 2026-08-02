@@ -62,7 +62,7 @@ kitty-use start --restart --visible --isolated --cols 100 --rows 30
 kitty-use send 'vim{enter}'
 kitty-use send 'iHello from kitty-use.{esc}'
 kitty-use get-text
-kitty-use screenshot # writes to ./screen.png
+kitty-use screenshot /tmp/kitty-use-demo.png
 kitty-use send ':q!{enter}'
 kitty-use stop
 ```
@@ -72,7 +72,7 @@ Notes:
 - `--visible` uses a normal draggable Kitty window for human inspection.
 - `--isolated` starts Kitty with `--config NONE`, which avoids surprises from local Kitty config.
 - `get-text` writes to stdout by default.
-- `screenshot` writes `./screen.png` by default, or the path passed with `-o`.
+- `screenshot` requires an output path so it never overwrites a default file by accident.
 
 Commands follow Kitty's own active/focused OS window, tab, and window inside the controlled instance.
 
@@ -118,8 +118,7 @@ kitty-use get-ansi -o screen.ansi
 Capture pixels:
 
 ```sh
-kitty-use screenshot
-kitty-use screenshot -o screen.png
+kitty-use screenshot screen.png
 ```
 
 Inspect and clean up:
@@ -164,7 +163,7 @@ kitty-use start [--restart] [--cwd DIR] [--shell SHELL] [--cols N] [--rows N] [-
 kitty-use stop
 kitty-use status [--json] [--verbose]
 kitty-use send [--literal] SCRIPT
-kitty-use screenshot [-o FILE]
+kitty-use screenshot FILE
 kitty-use get-text [-o FILE] [--cursor] [--preserve-wraps]
 kitty-use get-ansi [-o FILE] [--cursor] [--preserve-wraps]
 ```

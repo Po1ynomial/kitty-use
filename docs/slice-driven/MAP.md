@@ -19,7 +19,7 @@
 - `kitty-use start` creates one hidden Kitty panel daemon using user config by default or `--isolated`.
 - `kitty-use start --visible` creates a hidden Kitty controller and a normal draggable Kitty OS window.
 - `kitty-use send` sends text, key tokens, and `{sleep:SECONDS}` pauses to Kitty's current active window in the controlled instance.
-- `kitty-use screenshot` writes current Kitty OS window pixels to a file.
+- `kitty-use screenshot FILE` writes current Kitty OS window pixels to the required output path.
 - `kitty-use get-text` and `get-ansi` write the current visible screen from Kitty's current window to stdout by default or to a file with `-o`.
 - Visible-window screenshots capture directly when partly visible and use macOS Accessibility `AXRaise` when fully covered.
 - `kitty-use status` is human-readable by default; `--json` returns stable operational fields, and `--verbose` adds sanitized Kitty instance hierarchy details with active/focused markers.

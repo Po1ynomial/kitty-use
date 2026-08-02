@@ -111,7 +111,7 @@ def parse_sleep_seconds(value: str) -> float:
 def send(args: Any) -> None:
     state = require_controller_state()
     socket = state["socket"]
-    script = " ".join(args.script)
+    script = args.script
     if not script:
         return
 
