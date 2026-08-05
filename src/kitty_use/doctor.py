@@ -6,9 +6,8 @@ from typing import Any, Literal
 
 from kitty_use.constants import EXPECTED_RUNTIME_FILES, STATE_SCHEMA_VERSION
 from kitty_use.errors import CliError
-from kitty_use.kitty import controller_running, refresh_current_metadata
-from kitty_use.macos import accessibility_probe, main_display_bounds
-from kitty_use.process import run_command, short_command_output
+from kitty_use.kitty import controller_running, current_context, load_kitty_tree
+from kitty_use.process import short_command_output
 from kitty_use.state import runtime_dir, state_path, validate_state_schema
 
 
@@ -49,13 +48,8 @@ def doctor(args: Any) -> None:
     emit("ok", "python", platform.python_version())
 
     section("Tools")
-    tool_paths: dict[str, str | None] = {}
-    tool_names = ["kitty", "kitten", "screencapture"]
-    if platform.system() == "Darwin":
-        tool_names.append("osascript")
-    for name in tool_names:
+    for name in ["kitty", "kitten"]:
         path = shutil.which(name)
-        tool_paths[name] = path
         if path:
             version = tool_version(name, path)
             value = path if not version else f"{path} ({version})"
@@ -102,95 +96,39 @@ def doctor(args: Any) -> None:
 
     if state:
         if controller_running(state):
-            refreshed = refresh_current_metadata(dict(state))
-            platform_window_id = refreshed.get("platform_window_id")
-            current_os_window_id = refreshed.get("current_os_window_id")
-            current_tab_id = refreshed.get("current_tab_id")
-            current_window_id = refreshed.get("current_window_id")
             emit("ok", "daemon", "running")
-            if isinstance(current_window_id, int):
-                value = f"os window {current_os_window_id}, tab {current_tab_id}, window {current_window_id}"
-                if isinstance(platform_window_id, int):
-                    value += f", platform window id {platform_window_id}"
-                emit("ok", "current", value)
+            socket = state.get("socket")
+            if isinstance(socket, str):
+                context = current_context(load_kitty_tree(socket))
+                if context:
+                    os_window, tab, window = context
+                    current_os_window_id = os_window.get("id")
+                    platform_window_id = os_window.get("platform_window_id")
+                    current_tab_id = tab.get("id")
+                    current_window_id = window.get("id")
+                    value = f"os window {current_os_window_id}, tab {current_tab_id}, window {current_window_id}"
+                    if isinstance(platform_window_id, int):
+                        value += f", platform window id {platform_window_id}"
+                    emit("ok", "current", value)
+                else:
+                    emit("warn", "current", "no current Kitty window reported")
         else:
             emit("warn", "daemon", "not running", ["state.json exists but the saved Kitty socket is not responding"])
     else:
         emit("info", "daemon", "not running")
 
+    section("Capture backend")
+    emit(
+        "ok",
+        "screenshots",
+        "Kitty framebuffer PNG",
+        [
+            "uses Kitty remote control and Kitty's PNG encoder",
+            "does not require macOS screencapture, Screen Recording, Accessibility, focus, or window visibility",
+        ],
+    )
     if args.skip_permission_check:
-        section("Permissions")
-        emit("info", "permissions", "skipped by --skip-permission-check")
-    else:
-        section("Screenshot permission")
-        if platform.system() != "Darwin":
-            emit("error", "backend", "unsupported", ["screenshots currently require macOS screencapture"])
-        elif not tool_paths.get("screencapture"):
-            emit("error", "screencapture", "not found on PATH")
-        else:
-            emit(
-                "info",
-                "checking",
-                "capturing a temporary 1×1 pixel",
-                ["macOS may ask for Screen Recording permission"],
-            )
-            display_x, display_y, _, _ = main_display_bounds()
-            test_path = runtime / "doctor-screencapture.png"
-            result = run_command(
-                ["screencapture", "-x", "-R", f"{display_x},{display_y},1,1", str(test_path)],
-                check=False,
-            )
-            try:
-                if result.returncode == 0 and test_path.exists() and test_path.stat().st_size > 0:
-                    emit("ok", "screencapture", "permission works")
-                else:
-                    details = [line for line in [result.stderr.strip(), result.stdout.strip()] if line]
-                    if not details:
-                        details = ["no image was written"]
-                    emit(
-                        "error",
-                        "screencapture",
-                        "capture failed",
-                        [
-                            *details,
-                            "Grant Screen Recording permission to your terminal/app, then rerun doctor.",
-                        ],
-                    )
-            finally:
-                try:
-                    if test_path.exists():
-                        test_path.unlink()
-                except OSError:
-                    pass
-
-        section("Accessibility permission")
-        if platform.system() != "Darwin":
-            emit("info", "accessibility", "not required on this platform")
-        elif not tool_paths.get("osascript"):
-            emit("warn", "osascript", "not found on PATH", ["covered visible-window screenshots cannot be raised without focus"])
-        else:
-            emit(
-                "info",
-                "checking",
-                "querying System Events",
-                ["macOS may ask for Accessibility permission"],
-            )
-            result = accessibility_probe()
-            if result.returncode == 0:
-                emit("ok", "accessibility", "permission works")
-            else:
-                details = [line for line in [result.stderr.strip(), result.stdout.strip()] if line]
-                if not details:
-                    details = ["System Events query failed"]
-                emit(
-                    "warn",
-                    "accessibility",
-                    "permission not verified",
-                    [
-                        *details,
-                        "Grant Accessibility permission to your terminal/app for covered --visible screenshots.",
-                    ],
-                )
+        emit("info", "permissions", "compatibility flag accepted; no active permission probes are currently needed")
 
     print()
     if errors:

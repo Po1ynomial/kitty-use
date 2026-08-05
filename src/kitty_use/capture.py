@@ -1,90 +1,82 @@
-import platform
+import os
 import time
+from pathlib import Path
 from typing import Any
 
-from kitty_use.constants import DEFAULT_SCREENSHOT_SHOW_DELAY, DEFAULT_START_TIMEOUT, DEFAULT_VISIBLE_SCREENSHOT_RAISE_DELAY
+from kitty_use.constants import DEFAULT_START_TIMEOUT
 from kitty_use.errors import CliError
-from kitty_use.kitty import refresh_current_metadata, require_controller_state
-from kitty_use.macos import axraise_window, window_bounds, window_partly_visible
-from kitty_use.panel import bottom_right_panel_position, move_panel, set_panel_visibility
-from kitty_use.process import require_tool, run_command
+from kitty_use.kitty import current_context, kitty_to, load_kitty_tree, require_controller_state
 from kitty_use.snapshots import ensure_output_path
-from kitty_use.state import save_state
+CAPTURE_POLL_INTERVAL = 0.05
 
 
-def require_platform_window_id(state: dict[str, Any]) -> int:
-    platform_window_id = state.get("platform_window_id")
-    if not isinstance(platform_window_id, int):
+def framebuffer_kitten_path() -> Path:
+    return Path(__file__).with_name("_framebuffer_capture_kitten.py").resolve()
+
+
+def temporary_capture_path(output: Path) -> Path:
+    return output.with_name(f".{output.name}.kitty-use-{os.getpid()}-{time.time_ns()}.tmp")
+
+
+def wait_for_capture(path: Path, *, timeout: float = DEFAULT_START_TIMEOUT) -> None:
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            if path.exists() and path.stat().st_size > 0:
+                return
+        except OSError:
+            pass
+        if time.monotonic() >= deadline:
+            raise CliError(
+                "Timed out waiting for Kitty's framebuffer screenshot callback. "
+                "Your Kitty version may not expose request_callback_with_thumbnail."
+            )
+        time.sleep(CAPTURE_POLL_INTERVAL)
+
+
+def current_window_id(socket: str) -> int:
+    context = current_context(load_kitty_tree(socket))
+    if context is None:
         raise CliError(
-            "Cannot find the macOS window id for the current Kitty OS window. "
+            "Cannot find the current Kitty window id. "
             "Run `kitty-use status`; if the daemon looks stale, run `kitty-use start --restart`."
         )
-    return platform_window_id
+    window_id = context[2].get("id")
+    if not isinstance(window_id, int) or isinstance(window_id, bool):
+        raise CliError("Current Kitty window does not have an integer id")
+    return window_id
 
 
-def capture_platform_window(platform_window_id: int, output: str) -> None:
-    path = ensure_output_path(output)
+def ensure_png_output_path(value: str) -> Path:
+    path = ensure_output_path(value).resolve()
+    if path.suffix.lower() != ".png":
+        raise CliError("screenshot currently writes PNG files; use an output path ending in .png")
+    return path
+
+
+def capture_framebuffer(socket: str, window_id: int, output: Path) -> None:
+    tmp_path = temporary_capture_path(output)
+    partial_path = Path(f"{tmp_path}.partial")
     try:
-        run_command(["screencapture", "-x", "-l", str(platform_window_id), str(path)])
-    except CliError as exc:
-        raise CliError(
-            "screencapture failed. Run `kitty-use doctor` to verify Screen Recording permission. "
-            "If permission was just granted, restart your terminal/app and try again. "
-        ) from exc
-    print(path)
-
-
-def screenshot_panel(args: Any, state: dict[str, Any]) -> None:
-    platform_window_id = require_platform_window_id(state)
-
-    margin_left = state.get("margin_left")
-    margin_top = state.get("margin_top")
-    if not isinstance(margin_left, int) or not isinstance(margin_top, int):
-        margin_left, margin_top = bottom_right_panel_position()
-    actual_x, actual_y, _, _ = window_bounds(platform_window_id)
-    offset_x = actual_x - margin_left
-    offset_y = actual_y - margin_top
-    corrected_left, corrected_top = bottom_right_panel_position(offset_x=offset_x, offset_y=offset_y)
-    state["offset_x"] = offset_x
-    state["offset_y"] = offset_y
-    state = move_panel(state, corrected_left, corrected_top)
-    state = set_panel_visibility(state, visible=True)
-    time.sleep(DEFAULT_SCREENSHOT_SHOW_DELAY)
-    state = refresh_current_metadata(state, timeout=DEFAULT_START_TIMEOUT)
-    save_state(state)
-
-    platform_window_id = require_platform_window_id(state)
-    try:
-        capture_platform_window(platform_window_id, args.output)
+        kitty_to(
+            socket,
+            ["kitten", "--match", f"id:{window_id}", str(framebuffer_kitten_path()), str(tmp_path)],
+        )
+        wait_for_capture(tmp_path)
+        tmp_path.replace(output)
     finally:
-        state = set_panel_visibility(state, visible=False)
-        save_state(state)
-
-
-def screenshot_visible_window(args: Any, state: dict[str, Any]) -> None:
-    platform_window_id = require_platform_window_id(state)
-    if not window_partly_visible(platform_window_id):
-        title = state.get("os_window_title") or state.get("current_window_title")
-        if not isinstance(title, str) or not title:
-            raise CliError("Cannot raise the current Kitty OS window because its title is unknown. Run `kitty-use start --restart --visible`.")
-        axraise_window(title)
-        state["last_axraised_at"] = time.time()
-        time.sleep(DEFAULT_VISIBLE_SCREENSHOT_RAISE_DELAY)
-    else:
-        time.sleep(DEFAULT_SCREENSHOT_SHOW_DELAY)
-    state = refresh_current_metadata(state, timeout=DEFAULT_START_TIMEOUT)
-    state["last_visible_capture_at"] = time.time()
-    save_state(state)
-    capture_platform_window(require_platform_window_id(state), args.output)
+        for path in (tmp_path, partial_path):
+            try:
+                if path.exists():
+                    path.unlink()
+            except OSError:
+                pass
 
 
 def screenshot(args: Any) -> None:
-    if platform.system() != "Darwin":
-        raise CliError("Prototype screenshot backend currently supports macOS screencapture only")
-    require_tool("screencapture")
-
-    state = refresh_current_metadata(require_controller_state(), timeout=DEFAULT_START_TIMEOUT)
-    if state.get("backend") == "window":
-        screenshot_visible_window(args, state)
-    else:
-        screenshot_panel(args, state)
+    output = ensure_png_output_path(args.output)
+    state = require_controller_state()
+    socket = state["socket"]
+    window_id = current_window_id(socket)
+    capture_framebuffer(socket, window_id, output)
+    print(output)

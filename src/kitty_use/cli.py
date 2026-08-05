@@ -22,11 +22,11 @@ def build_parser() -> ArgumentParser:
     parser = ArgumentParser(description="Drive and capture a controlled Kitty instance")
     sub = parser.add_subparsers(dest="command_name")
 
-    p = sub.add_parser("doctor", help="Check local harness prerequisites and macOS permissions")
+    p = sub.add_parser("doctor", help="Check tools, runtime state, and framebuffer capture backend")
     p.add_argument(
         "--skip-permission-check",
         action="store_true",
-        help="Do not run active macOS permission checks that may trigger prompts",
+        help="No-op compatibility flag; screenshot capture no longer needs active macOS permission probes",
     )
     p.set_defaults(func=doctor)
 
@@ -80,8 +80,8 @@ def build_parser() -> ArgumentParser:
     p_wait.add_argument("--stable-for", type=float, default=DEFAULT_STABLE_SECONDS, help="Seconds the visible text must stay unchanged")
     p.set_defaults(func=wait)
 
-    p = sub.add_parser("screenshot", help="Capture current Kitty OS window pixels to file")
-    p.add_argument("output", help="Output image path")
+    p = sub.add_parser("screenshot", help="Capture current Kitty OS window framebuffer to a PNG file")
+    p.add_argument("output", help="Output PNG path; must end in .png")
     p.set_defaults(func=screenshot)
 
     p = sub.add_parser("get-text", help="Export current Kitty window plain text to stdout or a file")

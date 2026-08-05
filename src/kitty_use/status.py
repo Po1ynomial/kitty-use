@@ -1,13 +1,11 @@
 import json
-import platform
 import time
 from pathlib import Path
 from typing import Any
 
 from kitty_use.errors import CliError
-from kitty_use.kitty import controller_running, current_context, load_kitty_tree, refresh_current_metadata, tab_list, window_list
-from kitty_use.macos import window_bounds, window_partly_visible
-from kitty_use.state import load_state, save_state
+from kitty_use.kitty import controller_running, current_context, load_kitty_tree, tab_list, window_list
+from kitty_use.state import load_state
 from kitty_use.values import is_plain_int, number_or_none, plain_int_or_none
 
 
@@ -100,22 +98,6 @@ def prune_none(value: Any) -> Any:
     return value
 
 
-def geometry_payload(platform_window_id: int | None) -> dict[str, Any] | None:
-    if platform.system() != "Darwin" or platform_window_id is None:
-        return None
-    try:
-        x, y, width, height = window_bounds(platform_window_id)
-        return {
-            "x": x,
-            "y": y,
-            "width": width,
-            "height": height,
-            "partly_visible": window_partly_visible(platform_window_id),
-        }
-    except CliError as exc:
-        return {"error": str(exc)}
-
-
 def process_payload(process: dict[str, Any]) -> dict[str, Any]:
     cmdline = process.get("cmdline")
     command = basename(cmdline[0]) if isinstance(cmdline, list) and cmdline else None
@@ -172,17 +154,14 @@ def os_window_payload(os_window: dict[str, Any]) -> dict[str, Any]:
             "is_active": bool_or_none(os_window.get("is_active")),
             "is_focused": bool_or_none(os_window.get("is_focused")),
             "last_focused": bool_or_none(os_window.get("last_focused")),
-            "geometry": geometry_payload(platform_window_id),
             "tabs": [tab_payload(tab) for tab in tab_list(os_window)],
         }
     )
 
 
-def instance_payload(state: dict[str, Any], *, running: bool) -> dict[str, Any] | None:
-    socket = state.get("socket")
-    if not running or not isinstance(socket, str):
+def instance_payload(tree: list[dict[str, Any]] | None) -> dict[str, Any] | None:
+    if tree is None:
         return None
-    tree = load_kitty_tree(socket)
     context = current_context(tree)
     current: dict[str, Any] | None = None
     if context:
@@ -198,28 +177,29 @@ def instance_payload(state: dict[str, Any], *, running: bool) -> dict[str, Any] 
     return prune_none({"current": current, "os_windows": [os_window_payload(os_window) for os_window in tree]})
 
 
-def current_payload(state: dict[str, Any]) -> dict[str, Any] | None:
-    if not state.get("has_current_window"):
+def current_payload(context: Any) -> dict[str, Any] | None:
+    if context is None:
         return None
+    os_window, tab, kitty_window = context
     window: dict[str, Any] = {}
-    title = string_or_none(state.get("current_window_title"))
+    title = string_or_none(kitty_window.get("title"))
     if title:
         window["title"] = title
-    columns = plain_int_or_none(state.get("current_columns"))
-    lines = plain_int_or_none(state.get("current_lines"))
+    columns = plain_int_or_none(kitty_window.get("columns"))
+    lines = plain_int_or_none(kitty_window.get("lines"))
     if columns is not None and lines is not None:
         window["size"] = {"columns": columns, "lines": lines}
-    cwd = string_or_none(state.get("current_cwd"))
+    cwd = string_or_none(kitty_window.get("cwd"))
     if cwd:
         window["cwd"] = cwd
     return prune_none(
         {
             "os_window": {
-                "id": plain_int_or_none(state.get("current_os_window_id")),
-                "platform_window_id": plain_int_or_none(state.get("platform_window_id")),
+                "id": plain_int_or_none(os_window.get("id")),
+                "platform_window_id": plain_int_or_none(os_window.get("platform_window_id")),
             },
-            "tab": {"id": plain_int_or_none(state.get("current_tab_id")), "title": string_or_none(state.get("current_tab_title"))},
-            "window": {"id": plain_int_or_none(state.get("current_window_id")), **window},
+            "tab": {"id": plain_int_or_none(tab.get("id")), "title": string_or_none(tab.get("title"))},
+            "window": {"id": plain_int_or_none(kitty_window.get("id")), **window},
         }
     )
 
@@ -240,7 +220,12 @@ def initial_payload(state: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def status_payload(state: dict[str, Any], *, running: bool, verbose: bool = False) -> dict[str, Any]:
-    daemon_state = "running" if running else "stale" if state else "not_running"
+    tree: list[dict[str, Any]] | None = None
+    socket = state.get("socket")
+    if running and isinstance(socket, str):
+        tree = load_kitty_tree(socket)
+    context = current_context(tree) if tree is not None else None
+    daemon_state = "running" if context is not None else "stale" if state else "not_running"
     payload: dict[str, Any] = {"state": daemon_state}
 
     renderer = renderer_label(state)
@@ -254,7 +239,7 @@ def status_payload(state: dict[str, Any], *, running: bool, verbose: bool = Fals
     if visibility:
         payload["visibility"] = visibility
 
-    current = current_payload(state)
+    current = current_payload(context)
     if current:
         payload["current"] = current
     initial = initial_payload(state)
@@ -263,7 +248,7 @@ def status_payload(state: dict[str, Any], *, running: bool, verbose: bool = Fals
 
     if verbose:
         try:
-            instance = instance_payload(state, running=running)
+            instance = instance_payload(tree)
         except CliError as exc:
             instance = {"error": str(exc)}
         if instance:
@@ -420,17 +405,6 @@ def print_os_window_tree(os_window: dict[str, Any]) -> None:
     label = f"{marker(os_window.get('is_active'), os_window.get('is_focused'))}OS window {os_id}"
     if platform_id is not None:
         label += f" platform={platform_id}"
-    geometry = os_window.get("geometry")
-    if isinstance(geometry, dict) and "error" not in geometry:
-        x = geometry.get("x")
-        y = geometry.get("y")
-        width = geometry.get("width")
-        height = geometry.get("height")
-        if all(is_plain_int(part) for part in [x, y, width, height]):
-            label += f" {width}×{height}@{x},{y}"
-        visible = geometry.get("partly_visible")
-        if isinstance(visible, bool):
-            label += f" visible={yes_no(visible)}"
     print(label)
     tabs = os_window.get("tabs")
     if isinstance(tabs, list):
@@ -499,8 +473,4 @@ def process_label(process: dict[str, Any]) -> str:
 def status(args: Any) -> None:
     state = load_state()
     running = controller_running(state)
-    if running:
-        state = refresh_current_metadata(state)
-        save_state(state)
-        running = bool(state.get("has_current_window"))
     print_status("kitty-use status", state, running=running, as_json=args.json, verbose=args.verbose)

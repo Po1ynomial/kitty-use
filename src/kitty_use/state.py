@@ -56,37 +56,8 @@ def validate_state_schema(state: Any, path: Path | None = None) -> dict[str, Any
     require("initial_lines", is_plain_int, "integer")
     require("visible_mode", lambda value: isinstance(value, bool), "boolean")
 
-    if state.get("backend") == "panel":
-        require("margin_left", is_plain_int, "integer")
-        require("margin_top", is_plain_int, "integer")
-        require("sliver_px", is_plain_int, "integer")
-    else:
-        optional("margin_left", is_plain_int, "integer")
-        optional("margin_top", is_plain_int, "integer")
-        optional("sliver_px", is_plain_int, "integer")
-
     optional("config", lambda value: value is None or isinstance(value, str), "string or null")
-    optional("controller_initial_window_id", is_plain_int, "integer")
-    optional("created_window_id", is_plain_int, "integer")
-    optional("os_window_title", lambda value: value is None or isinstance(value, str), "string or null")
-    optional("has_current_window", lambda value: isinstance(value, bool), "boolean")
-    optional("current_os_window_id", is_plain_int, "integer")
-    optional("platform_window_id", is_plain_int, "integer")
-    optional("current_tab_id", is_plain_int, "integer")
-    optional("current_tab_title", lambda value: value is None or isinstance(value, str), "string or null")
-    optional("current_window_id", is_plain_int, "integer")
-    optional("current_window_title", lambda value: value is None or isinstance(value, str), "string or null")
-    optional("current_columns", is_plain_int, "integer")
-    optional("current_lines", is_plain_int, "integer")
-    optional("current_cwd", lambda value: value is None or isinstance(value, str), "string or null")
-    optional("last_refreshed_at", is_number, "number")
     optional("panel_visible", lambda value: isinstance(value, bool), "boolean")
-    optional("last_visibility_change_at", is_number, "number")
-    optional("last_positioned_at", is_number, "number")
-    optional("offset_x", is_plain_int, "integer")
-    optional("offset_y", is_plain_int, "integer")
-    optional("last_axraised_at", is_number, "number")
-    optional("last_visible_capture_at", is_number, "number")
 
     if errors:
         details = "\n  - ".join(errors)

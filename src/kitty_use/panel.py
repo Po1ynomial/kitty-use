@@ -6,26 +6,17 @@ import time
 from pathlib import Path
 from typing import Any
 
-from kitty_use.constants import (
-    DEFAULT_PANEL_SLIVER_PX,
-    DEFAULT_PANEL_TOP,
-    DEFAULT_PANEL_VERTICAL_OFFSET_GUESS,
-    DEFAULT_START_TIMEOUT,
-    DEFAULT_VISIBLE_PANEL_LEFT,
-    DEFAULT_WINDOW_TITLE,
-    DEFAULT_WAIT_SECONDS,
-)
+from kitty_use.constants import DEFAULT_START_TIMEOUT, DEFAULT_WINDOW_TITLE, DEFAULT_WAIT_SECONDS
 from kitty_use.errors import CliError
 from kitty_use.kitty import (
     controller_running,
     kitty_to,
     newest_window_id,
     normalize_socket,
-    refresh_current_metadata,
     socket_file_from_address,
+    wait_for_current_context,
     wait_for_kitty,
 )
-from kitty_use.macos import main_display_bounds
 from kitty_use.process import require_tool
 from kitty_use.state import cleanup_runtime_files, load_state, runtime_dir, save_state, socket_path
 from kitty_use.status import print_status
@@ -33,55 +24,6 @@ from kitty_use.status import print_status
 
 def default_shell() -> str:
     return os.environ.get("SHELL") or shutil.which("zsh") or shutil.which("bash") or "sh"
-
-
-def bottom_right_panel_position(offset_x: int = 0, offset_y: int = DEFAULT_PANEL_VERTICAL_OFFSET_GUESS) -> tuple[int, int]:
-    display_x, display_y, display_width, display_height = main_display_bounds()
-    return (
-        display_x + display_width - DEFAULT_PANEL_SLIVER_PX - offset_x,
-        display_y + display_height - DEFAULT_PANEL_SLIVER_PX - offset_y,
-    )
-
-
-def default_panel_position(*, visible: bool) -> tuple[int, int]:
-    if visible:
-        return (DEFAULT_VISIBLE_PANEL_LEFT, DEFAULT_PANEL_TOP)
-    return bottom_right_panel_position()
-
-
-def move_panel(state: dict[str, Any], margin_left: int, margin_top: int) -> dict[str, Any]:
-    socket = state.get("socket")
-    if not isinstance(socket, str):
-        return state
-    result = kitty_to(
-        socket,
-        [
-            "resize-os-window",
-            "--action=os-panel",
-            "--incremental",
-            "edge=none",
-            f"margin-left={margin_left}",
-            f"margin-top={margin_top}",
-        ],
-        check=False,
-    )
-    if result.returncode == 0:
-        state["margin_left"] = margin_left
-        state["margin_top"] = margin_top
-        state["last_positioned_at"] = time.time()
-    return state
-
-
-def set_panel_visibility(state: dict[str, Any], *, visible: bool) -> dict[str, Any]:
-    socket = state.get("socket")
-    if not isinstance(socket, str):
-        return state
-    action = "show" if visible else "hide"
-    result = kitty_to(socket, ["resize-os-window", "--action", action], check=False)
-    if result.returncode == 0:
-        state["panel_visible"] = visible
-        state["last_visibility_change_at"] = time.time()
-    return state
 
 
 def prepare_socket() -> str:
@@ -114,7 +56,6 @@ def start_panel_terminal(args: Any) -> dict[str, Any]:
     socket = prepare_socket()
     log_path = runtime_dir() / "kitty-panel.log"
 
-    margin_left, margin_top = default_panel_position(visible=args.visible)
     command = [
         "kitten",
         "panel",
@@ -123,12 +64,12 @@ def start_panel_terminal(args: Any) -> dict[str, Any]:
         "--focus-policy=not-allowed",
         f"--lines={args.rows}",
         f"--columns={args.cols}",
-        f"--margin-left={margin_left}",
-        f"--margin-top={margin_top}",
         f"--listen-on={socket}",
         "-o",
         "allow_remote_control=socket-only",
     ]
+    if not args.visible:
+        command.append("--start-as-hidden")
     add_config_args(command, args)
     command.append(args.shell)
 
@@ -143,7 +84,7 @@ def start_panel_terminal(args: Any) -> dict[str, Any]:
     )
 
     wait_for_kitty(socket)
-    created_window_id = newest_window_id(socket)
+    newest_window_id(socket)
     state: dict[str, Any] = {
         "pid": process.pid,
         "socket": socket,
@@ -153,23 +94,16 @@ def start_panel_terminal(args: Any) -> dict[str, Any]:
         "backend": "panel",
         "config_mode": config_mode(args),
         "config": args.config,
-        "created_window_id": created_window_id,
         "initial_cwd": str(Path(args.cwd).resolve()),
         "initial_shell": args.shell,
         "initial_columns": args.cols,
         "initial_lines": args.rows,
-        "margin_left": margin_left,
-        "margin_top": margin_top,
-        "sliver_px": DEFAULT_PANEL_SLIVER_PX,
         "visible_mode": args.visible,
+        "panel_visible": args.visible,
     }
 
     time.sleep(DEFAULT_WAIT_SECONDS)
-    if not args.visible:
-        state = set_panel_visibility(state, visible=False)
-    else:
-        state["panel_visible"] = True
-    return refresh_current_metadata(state, timeout=DEFAULT_START_TIMEOUT)
+    return state
 
 
 def start_window_terminal(args: Any) -> dict[str, Any]:
@@ -203,7 +137,7 @@ def start_window_terminal(args: Any) -> dict[str, Any]:
     )
 
     wait_for_kitty(socket)
-    controller_initial_window_id = newest_window_id(socket)
+    newest_window_id(socket)
     launch = kitty_to(
         socket,
         [
@@ -246,17 +180,14 @@ def start_window_terminal(args: Any) -> dict[str, Any]:
         "backend": "window",
         "config_mode": config_mode(args),
         "config": args.config,
-        "controller_initial_window_id": controller_initial_window_id,
-        "created_window_id": created_window_id,
         "initial_cwd": str(Path(args.cwd).resolve()),
         "initial_shell": args.shell,
         "initial_columns": args.cols,
         "initial_lines": args.rows,
         "visible_mode": True,
-        "os_window_title": DEFAULT_WINDOW_TITLE,
     }
     time.sleep(DEFAULT_WAIT_SECONDS)
-    return refresh_current_metadata(state, timeout=DEFAULT_START_TIMEOUT)
+    return state
 
 
 def start_daemon(args: Any) -> None:
@@ -271,9 +202,8 @@ def start_daemon(args: Any) -> None:
         state = {}
 
     if controller_running(state):
-        state = refresh_current_metadata(state)
-        if state.get("has_current_window"):
-            save_state(state)
+        socket = state.get("socket")
+        if isinstance(socket, str) and wait_for_current_context(socket, timeout=DEFAULT_START_TIMEOUT) is not None:
             print_status("kitty-use already running", state, running=True, as_json=args.json, verbose=False)
             return
         stop_daemon(args, quiet=True)

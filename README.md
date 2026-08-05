@@ -2,7 +2,7 @@
 
 `kitty-use` is a CLI tool for driving a controlled Kitty instance and capturing what it renders.
 
-Use it to send text/key input to Kitty's current active window, read back plain text or ANSI output, and take macOS screenshots of the current OS window.
+Use it to send text/key input to Kitty's current active window, read back plain text or ANSI output, and capture Kitty's rendered framebuffer for the current OS window.
 
 ## Install
 
@@ -28,26 +28,21 @@ kitty-use --help
 
 - macOS
 - `kitty` and `kitten` on `PATH`
-- macOS `screencapture` for screenshots
 - `uv` for installing from this checkout
 
-For screenshots, the terminal/app that runs `kitty-use` must have Screen Recording permission:
+Screenshots use Kitty's internal framebuffer thumbnail callback through remote control and Kitty's built-in PNG encoder. They capture the current Kitty OS window as a PNG and do not use macOS `screencapture` or require Screen Recording/Accessibility permission. Screenshot output paths must end in `.png`.
 
-System Settings → Privacy & Security → Screen & System Audio Recording
+The screenshot path is intentionally independent of old macOS capture workarounds: it does not show the panel for capture, measure CoreGraphics geometry, raise covered windows, rely on a visible sliver, or sleep for window-server freshness. Hidden panels are started without explicit placement; the prior Retina placement workaround and its evidence remain documented in `docs/info/kitty-framebuffer-capture.md`.
 
-For covered `--visible` window screenshots, the terminal/app that runs `kitty-use` may also need Accessibility permission:
+Runtime state stores the connection and ownership facts needed to control the Kitty instance, such as the remote-control socket, process id, backend, logs, and start options. Live Kitty metadata such as the current OS window/tab/window, titles, sizes, cwd, and platform window id is read from `kitten @ ls` when commands run.
 
-System Settings → Privacy & Security → Accessibility
-
-Run doctor first to check tools, runtime state, Screen Recording permission, and Accessibility permission:
+Run doctor first to check tools and runtime state:
 
 ```sh
 kitty-use doctor
 ```
 
-`doctor` captures and discards a temporary 1×1 pixel screenshot, which may trigger the macOS Screen Recording permission prompt. It also queries System Events, which may trigger the macOS Accessibility permission prompt.
-
-To skip active permission checks that may trigger macOS prompts:
+`doctor` no longer performs active macOS permission probes. The skip flag remains accepted as a no-op compatibility flag:
 
 ```sh
 kitty-use doctor --skip-permission-check
@@ -74,7 +69,7 @@ Notes:
 - `--visible` uses a normal draggable Kitty window for human inspection.
 - `--isolated` starts Kitty with `--config NONE`, which avoids surprises from local Kitty config.
 - `get-text` writes to stdout by default.
-- `screenshot` requires an output path so it never overwrites a default file by accident.
+- `screenshot` requires a `.png` output path so it never overwrites a default file by accident.
 
 Commands follow Kitty's own active/focused OS window, tab, and window inside the controlled instance.
 
@@ -96,7 +91,7 @@ Visible mode starts a normal draggable Kitty OS window from a hidden controller 
 kitty-use start --restart --visible --isolated --cols 100 --rows 30
 ```
 
-When a visible window is fully covered, `screenshot` uses macOS Accessibility `AXRaise` to refresh it without taking keyboard focus before capture.
+Screenshots read Kitty's rendered framebuffer directly, so they do not need the visible OS window to be uncovered or focused. The current OS window/tab/window is resolved live from Kitty when the command runs.
 
 ## Common tasks
 
@@ -143,7 +138,7 @@ kitty-use get-ansi
 kitty-use get-ansi -o screen.ansi
 ```
 
-Capture pixels:
+Capture pixels as a PNG:
 
 ```sh
 kitty-use screenshot screen.png
@@ -202,24 +197,20 @@ kitty-use status [--json] [--verbose]
 kitty-use send [--literal] SCRIPT
 kitty-use shell [--timeout SECONDS] [--interval SECONDS] [--no-wait] [--force] COMMAND
 kitty-use wait {seconds,text,gone,stable} ...
-kitty-use screenshot FILE
+kitty-use screenshot FILE.png
 kitty-use get-text [-o FILE] [--cursor] [--preserve-wraps]
 kitty-use get-ansi [-o FILE] [--cursor] [--preserve-wraps]
 ```
 
 ## Troubleshooting
 
-### `doctor` reports Screen Recording failure
+### `screenshot` times out waiting for Kitty's framebuffer callback
 
-Grant Screen Recording permission to the terminal/app running `kitty-use`, restart that terminal/app, then rerun:
+Upgrade Kitty if your build does not expose `request_callback_with_thumbnail`, then rerun:
 
 ```sh
-kitty-use doctor
+kitty-use screenshot /tmp/image.png
 ```
-
-### `doctor` warns about Accessibility
-
-Grant Accessibility permission to the terminal/app running `kitty-use` if you need reliable screenshots of fully covered `--visible` windows.
 
 ### The daemon state is stale
 

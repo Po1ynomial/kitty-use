@@ -2,11 +2,14 @@
 
 ## Next
 
+- [ ] Validate placement-free hidden panel framebuffer capture
 - [ ] Add a lightweight smoke script for the settled CLI workflow
 - [ ] Add focused tests for send-script parsing and state validation
 
 ## Done
 
+- [x] Document framebuffer screenshot contract and live-metadata runtime state
+- [x] Replace macOS `screencapture` with Kitty framebuffer screenshots
 - [x] Document `shell --no-wait` for persistent interactive commands
 - [x] Add native-state `shell` command for shell prompt commands
 - [x] Add `wait` command with explicit stable-is-not-done documentation

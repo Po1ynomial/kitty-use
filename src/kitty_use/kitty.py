@@ -7,8 +7,7 @@ from typing import Any
 from kitty_use.constants import DEFAULT_START_TIMEOUT
 from kitty_use.errors import CliError
 from kitty_use.process import require_tool, run_command
-from kitty_use.state import load_state, save_state
-from kitty_use.values import plain_int_or_none
+from kitty_use.state import load_state
 
 KittyContext = tuple[dict[str, Any], dict[str, Any], dict[str, Any]]
 
@@ -128,36 +127,14 @@ def sortable_window_time(window: dict[str, Any]) -> int:
     return 0
 
 
-def refresh_current_metadata(state: dict[str, Any], *, timeout: float = 0.0) -> dict[str, Any]:
-    socket = state.get("socket")
-    if not isinstance(socket, str):
-        return state
-
+def wait_for_current_context(socket: str, *, timeout: float = 0.0) -> KittyContext | None:
     deadline = time.monotonic() + timeout
     while True:
-        tree = load_kitty_tree(socket)
-        context = current_context(tree)
-        if context:
-            os_window, tab, window = context
-            state.update(
-                {
-                    "has_current_window": True,
-                    "current_os_window_id": plain_int_or_none(os_window.get("id")),
-                    "platform_window_id": plain_int_or_none(os_window.get("platform_window_id")),
-                    "current_tab_id": plain_int_or_none(tab.get("id")),
-                    "current_tab_title": tab.get("title") or state.get("current_tab_title"),
-                    "current_window_id": plain_int_or_none(window.get("id")),
-                    "current_window_title": window.get("title") or state.get("current_window_title"),
-                    "current_columns": plain_int_or_none(window.get("columns")),
-                    "current_lines": plain_int_or_none(window.get("lines")),
-                    "current_cwd": window.get("cwd") or state.get("current_cwd"),
-                    "last_refreshed_at": time.time(),
-                }
-            )
-            return state
+        context = current_context(load_kitty_tree(socket))
+        if context is not None:
+            return context
         if time.monotonic() >= deadline:
-            state.update({"has_current_window": False, "last_refreshed_at": time.time()})
-            return state
+            return None
         time.sleep(0.1)
 
 
@@ -172,8 +149,7 @@ def require_controller_state() -> dict[str, Any]:
     state = load_state()
     if not controller_running(state):
         raise CliError("No running kitty-use instance. Run `kitty-use start` first.")
-    state = refresh_current_metadata(state)
-    if not state.get("has_current_window"):
+    socket = state.get("socket")
+    if not isinstance(socket, str) or current_context(load_kitty_tree(socket)) is None:
         raise CliError("The controlled Kitty instance has no current window. Run `kitty-use start --restart`.")
-    save_state(state)
     return state
