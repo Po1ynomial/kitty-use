@@ -32,21 +32,23 @@ kitty-use --help
 
 Screenshots use Kitty's internal framebuffer thumbnail callback through remote control and Kitty's built-in PNG encoder. They capture the current Kitty OS window as a PNG and do not use macOS `screencapture` or require Screen Recording/Accessibility permission. Screenshot output paths must end in `.png`.
 
-The screenshot path is intentionally independent of old macOS capture workarounds: it does not show the panel for capture, measure CoreGraphics geometry, raise covered windows, rely on a visible sliver, or sleep for window-server freshness. Hidden panels are started without explicit placement; the prior Retina placement workaround and its evidence remain documented in `docs/info/kitty-framebuffer-capture.md`.
+Screenshot capture does not show, move, uncover, or focus the Kitty OS window. Hidden panels start without explicit placement; earlier macOS capture and Retina-placement investigations remain archived under `docs/info/`.
 
-Runtime state stores the connection and ownership facts needed to control the Kitty instance, such as the remote-control socket, process id, backend, logs, and start options. Live Kitty metadata such as the current OS window/tab/window, titles, sizes, cwd, and platform window id is read from `kitten @ ls` when commands run.
+Runtime state stores only its schema version, the Kitty process id, remote-control socket, and start time. Current OS window/tab/window metadata is read live from `kitten @ ls`.
 
-Run doctor first to check tools and runtime state:
+Run doctor to check tools, runtime state, and live daemon reachability:
 
 ```sh
 kitty-use doctor
 ```
 
-`doctor` no longer performs active macOS permission probes. The skip flag remains accepted as a no-op compatibility flag:
+Add `--capture` for an isolated end-to-end screenshot check:
 
 ```sh
-kitty-use doctor --skip-permission-check
+kitty-use doctor --capture
 ```
+
+The active check starts a temporary hidden Kitty panel with `--config NONE` and a fixed cell size, renders broad truecolor probe bands, captures through the normal framebuffer-PNG path, and validates PNG structure, opacity, and rendered color signals. It uses a unique temporary socket and does not modify normal runtime state. It intentionally avoids pixel-exact golden-image comparison.
 
 ## Quick start: drive Vim in a visible Kitty window
 
@@ -190,7 +192,7 @@ Common key tokens:
 ## Command reference
 
 ```text
-kitty-use doctor [--skip-permission-check]
+kitty-use doctor [--capture]
 kitty-use start [--restart] [--cwd DIR] [--shell SHELL] [--cols N] [--rows N] [--visible] [--json] [--config PATH | --isolated]
 kitty-use stop
 kitty-use status [--json] [--verbose]

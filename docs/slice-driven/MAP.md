@@ -5,7 +5,7 @@
 - `src/kitty_use/cli.py` — argparse parser and command dispatch; package script entrypoint calls `main`.
 - `src/kitty_use/panel.py` — Kitty lifecycle: hidden panel backend, visible window backend, start, stop, and default shell.
 - `src/kitty_use/kitty.py` — `kitten @` remote-control helpers and live active OS window/tab/window resolution.
-- `src/kitty_use/state.py` — XDG runtime paths, connection/ownership state schema validation, load/save/cleanup.
+- `src/kitty_use/state.py` — XDG runtime paths and minimal schema-version/pid/socket/start-time state validation, load/save/cleanup.
 - `src/kitty_use/capture.py` — screenshot command flow using Kitty's framebuffer callback helper.
 - `src/kitty_use/_framebuffer_capture_kitten.py` — no-UI custom kitten executed inside Kitty to write framebuffer PNGs.
 - `src/kitty_use/send_script.py` — `{key}` and `{sleep:SECONDS}` parsing plus send command.
@@ -13,7 +13,8 @@
 - `src/kitty_use/snapshots.py` — get-text/get-ansi snapshot commands and output path helper.
 - `src/kitty_use/wait.py` — wait command modes for seconds, visible text appearance/disappearance, and screen settling.
 - `src/kitty_use/status.py` — human-readable/JSON status formatting, including sanitized Kitty instance hierarchy for `--verbose`.
-- `src/kitty_use/doctor.py` — prerequisite and runtime checks.
+- `src/kitty_use/doctor.py` — prerequisite/runtime reporting and optional active capture dispatch.
+- `src/kitty_use/doctor_capture.py` — isolated hidden-panel framebuffer probe and signal-based PNG validation.
 - `src/kitty_use/__init__.py` and `src/kitty_use/__main__.py` — thin entrypoints.
 
 ## Current Behavior
@@ -25,14 +26,15 @@
 - `kitty-use wait` supports `seconds`, `text`, `gone`, and `stable`; `stable` is only a visible-screen settling heuristic, not command completion.
 - `kitty-use screenshot FILE.png` writes an opaque PNG of the current Kitty OS window from Kitty's rendered framebuffer using Kitty's PNG encoder, flattening transparent pixels over the terminal background; it does not require macOS `screencapture`, Screen Recording, Accessibility, focus, or window visibility.
 - `kitty-use get-text` and `get-ansi` write the current visible screen from Kitty's current window to stdout by default or to a file with `-o`.
-- Commands derive current Kitty OS window/tab/window metadata live from `kitten @ ls`; runtime state keeps connection/ownership facts such as socket, pid, backend, logs, and start options.
+- Commands derive current Kitty OS window/tab/window metadata live from `kitten @ ls`; runtime state keeps only schema version, pid, socket, and start time. Runtime logs use the fixed `kitty.log` path.
 - `kitty-use status` is human-readable by default; `--json` returns live operational fields, and `--verbose` adds sanitized Kitty instance hierarchy details with active/focused markers.
-- `kitty-use doctor` verifies tools, runtime state, live daemon reachability, and the framebuffer-PNG capture backend; `--skip-permission-check` remains accepted for compatibility but no active permission probes are currently needed.
+- `kitty-use doctor` verifies tools, runtime state, and live daemon reachability without taking a screenshot. `doctor --capture` launches a temporary isolated fixed-size hidden panel and validates PNG structure, opacity, and broad truecolor render signals through the real capture path; it does not use golden-image matching or normal runtime state.
 
 ## Checks
 
 - `uv run python -m compileall src`
-- `uv run kitty-use doctor --skip-permission-check`
+- `uv run kitty-use doctor`
+- `uv run kitty-use doctor --capture`
 - `uv run kitty-use start --restart --isolated --cols 80 --rows 24`
 - `uv run kitty-use start --restart --visible --isolated --cols 80 --rows 24`
 - `uv run kitty-use send 'echo ok{enter}{sleep:0.1}'`

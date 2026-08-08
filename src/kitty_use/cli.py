@@ -22,11 +22,11 @@ def build_parser() -> ArgumentParser:
     parser = ArgumentParser(description="Drive and capture a controlled Kitty instance")
     sub = parser.add_subparsers(dest="command_name")
 
-    p = sub.add_parser("doctor", help="Check tools, runtime state, and framebuffer capture backend")
+    p = sub.add_parser("doctor", help="Check tools and runtime state, optionally including isolated screenshot capture")
     p.add_argument(
-        "--skip-permission-check",
+        "--capture",
         action="store_true",
-        help="No-op compatibility flag; screenshot capture no longer needs active macOS permission probes",
+        help="Launch an isolated hidden Kitty instance and verify framebuffer PNG signals",
     )
     p.set_defaults(func=doctor)
 

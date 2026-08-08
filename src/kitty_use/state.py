@@ -4,7 +4,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from kitty_use.constants import APP_NAME, STATE_SCHEMA_VERSION, VALID_BACKENDS, VALID_CONFIG_MODES
+from kitty_use.constants import APP_NAME, STATE_SCHEMA_VERSION
 from kitty_use.errors import CliError
 from kitty_use.values import is_number, is_plain_int
 
@@ -26,6 +26,10 @@ def socket_path() -> Path:
     return runtime_dir() / "kitty.sock"
 
 
+def log_path() -> Path:
+    return runtime_dir() / "kitty.log"
+
+
 def validate_state_schema(state: Any, path: Path | None = None) -> dict[str, Any]:
     location = f" in {path}" if path else ""
     if not isinstance(state, dict):
@@ -38,26 +42,10 @@ def validate_state_schema(state: Any, path: Path | None = None) -> dict[str, Any
         if not predicate(value):
             errors.append(f"{key}: expected {description}")
 
-    def optional(key: str, predicate: Any, description: str) -> None:
-        if key in state and not predicate(state.get(key)):
-            errors.append(f"{key}: expected {description}")
-
     require("schema_version", lambda value: value == STATE_SCHEMA_VERSION, str(STATE_SCHEMA_VERSION))
     require("pid", is_plain_int, "integer")
     require("socket", lambda value: isinstance(value, str) and bool(value), "non-empty string")
-    require("runtime_dir", lambda value: isinstance(value, str) and bool(value), "non-empty string")
-    require("log_path", lambda value: isinstance(value, str) and bool(value), "non-empty string")
     require("started_at", is_number, "number")
-    require("backend", lambda value: value in VALID_BACKENDS, "'panel' or 'window'")
-    require("config_mode", lambda value: value in VALID_CONFIG_MODES, "'user', 'isolated', or 'explicit'")
-    require("initial_cwd", lambda value: isinstance(value, str) and bool(value), "non-empty string")
-    require("initial_shell", lambda value: isinstance(value, str) and bool(value), "non-empty string")
-    require("initial_columns", is_plain_int, "integer")
-    require("initial_lines", is_plain_int, "integer")
-    require("visible_mode", lambda value: isinstance(value, bool), "boolean")
-
-    optional("config", lambda value: value is None or isinstance(value, str), "string or null")
-    optional("panel_visible", lambda value: isinstance(value, bool), "boolean")
 
     if errors:
         details = "\n  - ".join(errors)

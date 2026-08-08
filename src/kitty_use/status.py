@@ -37,39 +37,6 @@ def started_label(state: dict[str, Any]) -> str | None:
     return f"{started_text} ({human_age(started_at)})"
 
 
-def renderer_label(state: dict[str, Any]) -> str | None:
-    backend = state.get("backend")
-    if backend == "panel":
-        return "Kitty panel"
-    if backend == "window":
-        return "Kitty OS window"
-    if isinstance(backend, str) and backend:
-        return backend
-    return None
-
-
-def visibility_label(state: dict[str, Any]) -> str | None:
-    panel_visible = state.get("panel_visible")
-    if isinstance(panel_visible, bool):
-        return "visible" if panel_visible else "hidden"
-    visible_mode = state.get("visible_mode")
-    if isinstance(visible_mode, bool):
-        return "visible" if visible_mode else "hidden"
-    return None
-
-
-def config_label(state: dict[str, Any]) -> str | None:
-    mode = state.get("config_mode")
-    config = state.get("config")
-    if mode == "user":
-        return "user config"
-    if mode == "isolated":
-        return "isolated (--config NONE)"
-    if mode == "explicit":
-        return f"explicit ({config})" if isinstance(config, str) and config else "explicit"
-    return None
-
-
 def string_or_none(value: Any) -> str | None:
     return value if isinstance(value, str) and value else None
 
@@ -204,21 +171,6 @@ def current_payload(context: Any) -> dict[str, Any] | None:
     )
 
 
-def initial_payload(state: dict[str, Any]) -> dict[str, Any] | None:
-    payload = prune_none(
-        {
-            "cwd": string_or_none(state.get("initial_cwd")),
-            "command": string_or_none(state.get("initial_shell")),
-            "size": {
-                "columns": plain_int_or_none(state.get("initial_columns")),
-                "lines": plain_int_or_none(state.get("initial_lines")),
-            },
-            "config": config_label(state),
-        }
-    )
-    return payload if payload else None
-
-
 def status_payload(state: dict[str, Any], *, running: bool, verbose: bool = False) -> dict[str, Any]:
     tree: list[dict[str, Any]] | None = None
     socket = state.get("socket")
@@ -228,23 +180,13 @@ def status_payload(state: dict[str, Any], *, running: bool, verbose: bool = Fals
     daemon_state = "running" if context is not None else "stale" if state else "not_running"
     payload: dict[str, Any] = {"state": daemon_state}
 
-    renderer = renderer_label(state)
-    if renderer:
-        payload["renderer"] = renderer
     started_at = number_or_none(state.get("started_at"))
     if started_at is not None:
         payload["started_at"] = started_at
         payload["started"] = started_label(state)
-    visibility = visibility_label(state)
-    if visibility:
-        payload["visibility"] = visibility
-
     current = current_payload(context)
     if current:
         payload["current"] = current
-    initial = initial_payload(state)
-    if initial:
-        payload["initial"] = initial
 
     if verbose:
         try:
@@ -296,15 +238,10 @@ def print_status(title: str, state: dict[str, Any], *, running: bool, as_json: b
         print_field("state", "not running")
     else:
         print_field("state", daemon_state)
-    if "renderer" in payload:
-        print_field("renderer", payload["renderer"])
     if "started" in payload:
         print_field("started", payload["started"])
-    if "visibility" in payload:
-        print_field("visibility", payload["visibility"])
 
     print_current(payload.get("current"))
-    print_initial(payload.get("initial"))
     if verbose:
         print_instance_tree(payload.get("instance"))
 
@@ -341,21 +278,6 @@ def print_current(current: Any) -> None:
             if label:
                 print_field("size", label)
         print_optional_field("cwd", window.get("cwd"))
-
-
-def print_initial(initial: Any) -> None:
-    if not isinstance(initial, dict):
-        return
-    print()
-    print("Initial command")
-    print_optional_field("cwd", initial.get("cwd"))
-    print_optional_field("command", initial.get("command"))
-    size = initial.get("size")
-    if isinstance(size, dict):
-        label = size_label(size)
-        if label:
-            print_field("size", label)
-    print_optional_field("config", initial.get("config"))
 
 
 def id_title_label(item: dict[str, Any]) -> str | None:

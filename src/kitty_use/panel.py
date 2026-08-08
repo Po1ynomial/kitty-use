@@ -18,7 +18,7 @@ from kitty_use.kitty import (
     wait_for_kitty,
 )
 from kitty_use.process import require_tool
-from kitty_use.state import cleanup_runtime_files, load_state, runtime_dir, save_state, socket_path
+from kitty_use.state import cleanup_runtime_files, load_state, log_path, runtime_dir, save_state, socket_path
 from kitty_use.status import print_status
 
 
@@ -39,10 +39,6 @@ def prepare_socket() -> str:
     return socket
 
 
-def config_mode(args: Any) -> str:
-    return "explicit" if args.config else "isolated" if args.isolated else "user"
-
-
 def add_config_args(command: list[str], args: Any) -> None:
     if args.config:
         command.extend(["--config", args.config])
@@ -54,7 +50,7 @@ def start_panel_terminal(args: Any) -> dict[str, Any]:
     require_tool("kitten")
 
     socket = prepare_socket()
-    log_path = runtime_dir() / "kitty-panel.log"
+    runtime_log_path = log_path()
 
     command = [
         "kitten",
@@ -62,18 +58,17 @@ def start_panel_terminal(args: Any) -> dict[str, Any]:
         "--edge=none",
         "--layer=overlay",
         "--focus-policy=not-allowed",
+        "--start-as-hidden=yes",
         f"--lines={args.rows}",
         f"--columns={args.cols}",
         f"--listen-on={socket}",
         "-o",
         "allow_remote_control=socket-only",
     ]
-    if not args.visible:
-        command.append("--start-as-hidden")
     add_config_args(command, args)
     command.append(args.shell)
 
-    log_file = log_path.open("wb")
+    log_file = runtime_log_path.open("wb")
     process = subprocess.Popen(
         command,
         cwd=str(Path(args.cwd).resolve()),
@@ -88,18 +83,7 @@ def start_panel_terminal(args: Any) -> dict[str, Any]:
     state: dict[str, Any] = {
         "pid": process.pid,
         "socket": socket,
-        "runtime_dir": str(runtime_dir()),
-        "log_path": str(log_path),
         "started_at": time.time(),
-        "backend": "panel",
-        "config_mode": config_mode(args),
-        "config": args.config,
-        "initial_cwd": str(Path(args.cwd).resolve()),
-        "initial_shell": args.shell,
-        "initial_columns": args.cols,
-        "initial_lines": args.rows,
-        "visible_mode": args.visible,
-        "panel_visible": args.visible,
     }
 
     time.sleep(DEFAULT_WAIT_SECONDS)
@@ -111,7 +95,7 @@ def start_window_terminal(args: Any) -> dict[str, Any]:
     require_tool("kitten")
 
     socket = prepare_socket()
-    log_path = runtime_dir() / "kitty-controller.log"
+    runtime_log_path = log_path()
     command = [
         "kitty",
         "--start-as=hidden",
@@ -126,7 +110,7 @@ def start_window_terminal(args: Any) -> dict[str, Any]:
     add_config_args(command, args)
     command.append(args.shell)
 
-    log_file = log_path.open("wb")
+    log_file = runtime_log_path.open("wb")
     process = subprocess.Popen(
         command,
         cwd=str(Path(args.cwd).resolve()),
@@ -174,17 +158,7 @@ def start_window_terminal(args: Any) -> dict[str, Any]:
     state: dict[str, Any] = {
         "pid": process.pid,
         "socket": socket,
-        "runtime_dir": str(runtime_dir()),
-        "log_path": str(log_path),
         "started_at": time.time(),
-        "backend": "window",
-        "config_mode": config_mode(args),
-        "config": args.config,
-        "initial_cwd": str(Path(args.cwd).resolve()),
-        "initial_shell": args.shell,
-        "initial_columns": args.cols,
-        "initial_lines": args.rows,
-        "visible_mode": True,
     }
     time.sleep(DEFAULT_WAIT_SECONDS)
     return state

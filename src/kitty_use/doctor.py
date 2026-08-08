@@ -5,6 +5,7 @@ import sys
 from typing import Any, Literal
 
 from kitty_use.constants import EXPECTED_RUNTIME_FILES, STATE_SCHEMA_VERSION
+from kitty_use.doctor_capture import run_capture_check
 from kitty_use.errors import CliError
 from kitty_use.kitty import controller_running, current_context, load_kitty_tree
 from kitty_use.process import short_command_output
@@ -48,8 +49,10 @@ def doctor(args: Any) -> None:
     emit("ok", "python", platform.python_version())
 
     section("Tools")
+    tool_paths: dict[str, str | None] = {}
     for name in ["kitty", "kitten"]:
         path = shutil.which(name)
+        tool_paths[name] = path
         if path:
             version = tool_version(name, path)
             value = path if not version else f"{path} ({version})"
@@ -117,18 +120,30 @@ def doctor(args: Any) -> None:
     else:
         emit("info", "daemon", "not running")
 
-    section("Capture backend")
-    emit(
-        "ok",
-        "screenshots",
-        "Kitty framebuffer PNG",
-        [
-            "uses Kitty remote control and Kitty's PNG encoder",
-            "does not require macOS screencapture, Screen Recording, Accessibility, focus, or window visibility",
-        ],
-    )
-    if args.skip_permission_check:
-        emit("info", "permissions", "compatibility flag accepted; no active permission probes are currently needed")
+    section("Screenshot support")
+    if args.capture:
+        kitten_path = tool_paths.get("kitten")
+        if not kitten_path:
+            emit("error", "capture", "not run", ["kitten is not available"])
+        else:
+            try:
+                result = run_capture_check(kitten_path)
+                counts = ", ".join(str(count) for count in result.signal_counts)
+                emit(
+                    "ok",
+                    "capture",
+                    f"passed ({result.width}×{result.height})",
+                    [f"rendered probe signal pixels: {counts}"],
+                )
+            except (CliError, OSError) as exc:
+                emit("error", "capture", "failed", [str(exc)])
+    else:
+        emit(
+            "info",
+            "backend",
+            "Kitty framebuffer PNG (not actively tested)",
+            ["rerun with --capture for an isolated end-to-end framebuffer check"],
+        )
 
     print()
     if errors:

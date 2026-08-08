@@ -16,6 +16,6 @@ Terminology choices:
 - **Tab** means a Kitty tab inside an OS window.
 - **Window** means Kitty's terminal window/pane inside a tab. This follows Kitty's own remote-control terminology, even though other tools may call this a pane.
 
-`kitty-use` controls one Kitty instance through its remote-control socket (`kitten @ --to ...`). Within that instance, commands should follow Kitty's current active/focused OS window, tab, and window instead of maintaining a separate `target` or `default` selection model. Live hierarchy metadata comes from `kitten @ ls` at command time; runtime state is only the connection/ownership anchor for the controlled instance.
+`kitty-use` controls one Kitty instance through its remote-control socket (`kitten @ --to ...`). Within that instance, commands should follow Kitty's current active/focused OS window, tab, and window instead of maintaining a separate `target` or `default` selection model. Live hierarchy metadata comes from `kitten @ ls` at command time; runtime state contains only schema version, process id, socket, and start time.
 
 Current behavior starts a controlled instance with one initial OS window/tab/window, but the model should preserve Kitty's hierarchy so future slices can support Kitty multiplexing: tab/window creation, layout changes, and focus switching.
