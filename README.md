@@ -24,17 +24,20 @@ After installation, run the CLI directly:
 kitty-use --help
 ```
 
-## Requirements
+## Requirements and compatibility
 
 - macOS
+- Python 3.14 or newer
 - `kitty` and `kitten` on `PATH`
 - `uv` for installing from this checkout
+
+The first release is tested on Apple Silicon with macOS 26.2 and Kitty 0.48.2. Other Kitty versions may work. Screenshot capture uses Kitty's internal framebuffer thumbnail callback rather than a stable public API, so run `kitty-use doctor --capture` as the authoritative compatibility check. Linux, Windows, Intel macOS, and older macOS releases are not tested yet.
 
 Screenshots use Kitty's internal framebuffer thumbnail callback through remote control and Kitty's built-in PNG encoder. They capture the current Kitty OS window as a PNG and do not use macOS `screencapture` or require Screen Recording/Accessibility permission. Screenshot output paths must end in `.png`.
 
 Screenshot capture does not show, move, uncover, or focus the Kitty OS window. Hidden panels start without explicit placement; earlier macOS capture and Retina-placement investigations remain archived under `docs/info/`.
 
-Runtime state stores only its schema version, the Kitty process id, remote-control socket, and start time. Current OS window/tab/window metadata is read live from `kitten @ ls`.
+Runtime state stores only its schema version, the Kitty process id, remote-control socket, and start time. Current OS window/tab/window metadata is read live from `kitten @ ls`. The runtime directory and its state, log, and socket are created for access by the current user only.
 
 Run doctor to check tools, runtime state, and live daemon reachability:
 
@@ -236,4 +239,16 @@ Run from the source tree without installing:
 uv run kitty-use --help
 ```
 
+Run the destructive local release smoke check only when replacing the normal managed instance is safe:
+
+```sh
+KITTY_USE_CLI="$(pwd)/.venv/bin/kitty-use" scripts/smoke-release.sh
+```
+
+The script runs active framebuffer diagnostics, restarts the normal managed runtime in isolated hidden mode, captures text and PNG artifacts under `/tmp/kitty-use-release-smoke`, and always attempts to stop the instance on exit.
+
 Research notes and macOS/Kitty experiment records live under `docs/info/`.
+
+## License
+
+MIT — see [`LICENSE`](LICENSE).

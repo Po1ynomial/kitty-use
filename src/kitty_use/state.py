@@ -2,7 +2,7 @@ import json
 import os
 import shutil
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from kitty_use.constants import APP_NAME, LEGACY_STATE_SCHEMA_VERSION, STATE_SCHEMA_VERSION
 from kitty_use.errors import CliError
@@ -16,6 +16,15 @@ def runtime_dir() -> Path:
     xdg_state = os.environ.get("XDG_STATE_HOME")
     state_home = Path(xdg_state).expanduser() if xdg_state else Path.home() / ".local" / "state"
     return state_home / APP_NAME / "runtime"
+
+
+def ensure_runtime_dir() -> Path:
+    runtime = runtime_dir()
+    runtime.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if runtime.is_symlink() or not runtime.is_dir():
+        raise OSError(f"Runtime path is not a private directory: {runtime}")
+    runtime.chmod(0o700)
+    return runtime
 
 
 def state_path() -> Path:
@@ -84,11 +93,25 @@ def load_state() -> dict[str, Any]:
         raise CliError(f"{exc}\nRun `kitty-use stop` to discard runtime state, then start again.") from exc
 
 
+def open_runtime_log() -> BinaryIO:
+    ensure_runtime_dir()
+    path = log_path()
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(path, flags, 0o600)
+    os.fchmod(descriptor, 0o600)
+    return os.fdopen(descriptor, "wb")
+
+
 def save_state(state: dict[str, Any]) -> None:
-    runtime_dir().mkdir(parents=True, exist_ok=True)
+    ensure_runtime_dir()
     state = {"schema_version": STATE_SCHEMA_VERSION, **state}
-    validate_state_schema(state, state_path())
-    state_path().write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
+    path = state_path()
+    validate_state_schema(state, path)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(path, flags, 0o600)
+    os.fchmod(descriptor, 0o600)
+    with os.fdopen(descriptor, "w") as state_file:
+        state_file.write(json.dumps(state, indent=2, sort_keys=True) + "\n")
 
 
 def cleanup_runtime_files() -> None:

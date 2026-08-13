@@ -4,6 +4,17 @@ version = "0.1.0"
 description = "CLI tool for driving Kitty and capturing rendered terminal state"
 readme = "README.md"
 authors = [{ name = "Po1ynomial", email = "polynomial1@foxmail.com" }]
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["kitty", "terminal", "automation", "screenshot", "tui"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Operating System :: MacOS",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Terminals :: Terminal Emulators/X Terminals",
+]
 requires-python = ">=3.14"
 dependencies = []
 

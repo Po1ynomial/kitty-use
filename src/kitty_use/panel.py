@@ -19,7 +19,7 @@ from kitty_use.kitty import (
     wait_for_kitty,
 )
 from kitty_use.process import require_tool
-from kitty_use.state import cleanup_runtime_files, load_state, log_path, runtime_dir, save_state, socket_path
+from kitty_use.state import cleanup_runtime_files, ensure_runtime_dir, load_state, open_runtime_log, save_state, socket_path
 from kitty_use.status import print_status
 
 
@@ -28,7 +28,7 @@ def default_shell() -> str:
 
 
 def prepare_socket() -> str:
-    runtime_dir().mkdir(parents=True, exist_ok=True)
+    ensure_runtime_dir()
     socket = normalize_socket(str(socket_path()))
     existing = kitty_to(socket, ["ls"], check=False)
     if existing.returncode == 0:
@@ -88,8 +88,6 @@ def start_panel_terminal(args: Any) -> dict[str, Any]:
     require_tool("kitten")
 
     socket = prepare_socket()
-    runtime_log_path = log_path()
-
     command = [
         "kitten",
         "panel",
@@ -108,7 +106,7 @@ def start_panel_terminal(args: Any) -> dict[str, Any]:
 
     process: subprocess.Popen[bytes] | None = None
     try:
-        with runtime_log_path.open("wb") as log_file:
+        with open_runtime_log() as log_file:
             process = subprocess.Popen(
                 command,
                 cwd=str(Path(args.cwd).resolve()),
@@ -116,6 +114,7 @@ def start_panel_terminal(args: Any) -> dict[str, Any]:
                 stdout=log_file,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
+                umask=0o077,
             )
         wait_for_kitty(socket)
         newest_window_id(socket)
@@ -138,7 +137,6 @@ def start_window_terminal(args: Any) -> dict[str, Any]:
     require_tool("kitten")
 
     socket = prepare_socket()
-    runtime_log_path = log_path()
     command = [
         "kitty",
         "--start-as=hidden",
@@ -155,7 +153,7 @@ def start_window_terminal(args: Any) -> dict[str, Any]:
 
     process: subprocess.Popen[bytes] | None = None
     try:
-        with runtime_log_path.open("wb") as log_file:
+        with open_runtime_log() as log_file:
             process = subprocess.Popen(
                 command,
                 cwd=str(Path(args.cwd).resolve()),
@@ -163,6 +161,7 @@ def start_window_terminal(args: Any) -> dict[str, Any]:
                 stdout=log_file,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
+                umask=0o077,
             )
         wait_for_kitty(socket)
         newest_window_id(socket)

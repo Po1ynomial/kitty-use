@@ -8,7 +8,29 @@ from unittest.mock import Mock, patch
 
 from kitty_use.errors import CliError
 from kitty_use.panel import start_daemon, start_panel_terminal, stop_daemon
-from kitty_use.state import load_state, runtime_dir
+from kitty_use.state import ensure_runtime_dir, load_state, open_runtime_log, runtime_dir, save_state
+
+
+class RuntimePermissionsTests(unittest.TestCase):
+    def test_runtime_state_and_log_are_private(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            with patch.dict(os.environ, {"XDG_RUNTIME_DIR": temporary}, clear=False):
+                runtime = ensure_runtime_dir()
+                runtime.chmod(0o755)
+                ensure_runtime_dir()
+                save_state(
+                    {
+                        "pid": 1234,
+                        "socket": "unix:/tmp/test-kitty.sock",
+                        "started_at": 42.5,
+                    }
+                )
+                with open_runtime_log() as log_file:
+                    log_file.write(b"private log")
+
+                self.assertEqual(runtime.stat().st_mode & 0o777, 0o700)
+                self.assertEqual((runtime / "state.json").stat().st_mode & 0o777, 0o600)
+                self.assertEqual((runtime / "kitty.log").stat().st_mode & 0o777, 0o600)
 
 
 class LegacyStateTests(unittest.TestCase):
@@ -102,7 +124,7 @@ class FailedStartCleanupTests(unittest.TestCase):
                 with (
                     patch("kitty_use.panel.require_tool"),
                     patch("kitty_use.panel.prepare_socket", return_value="unix:/tmp/test-kitty.sock"),
-                    patch("kitty_use.panel.log_path", return_value=log),
+                    patch("kitty_use.panel.open_runtime_log", side_effect=lambda: log.open("wb")),
                     patch("kitty_use.panel.subprocess.Popen", return_value=process),
                     patch("kitty_use.panel.wait_for_kitty", side_effect=CliError("startup failed")),
                     patch("kitty_use.panel.kitty_to"),

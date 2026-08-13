@@ -9,7 +9,7 @@ from kitty_use.doctor_capture import run_capture_check
 from kitty_use.errors import CliError
 from kitty_use.kitty import controller_running, current_context, load_kitty_tree
 from kitty_use.process import short_command_output
-from kitty_use.state import migrate_legacy_state, runtime_dir, state_path, validate_state_schema
+from kitty_use.state import ensure_runtime_dir, migrate_legacy_state, runtime_dir, state_path, validate_state_schema
 
 
 def tool_version(tool: str, path: str) -> str | None:
@@ -63,7 +63,7 @@ def doctor(args: Any) -> None:
     section("Runtime state")
     runtime = runtime_dir()
     try:
-        runtime.mkdir(parents=True, exist_ok=True)
+        ensure_runtime_dir()
         probe = runtime / ".doctor-write-test"
         probe.write_text("ok")
         probe.unlink()

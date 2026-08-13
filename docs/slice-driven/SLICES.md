@@ -2,10 +2,13 @@
 
 ## Next
 
-- [ ] Add a lightweight smoke script for the settled CLI workflow
+- [ ] Add repository URLs after the public Git remote exists
 
 ## Done
 
+- [x] Prepare local v0.1.0 release metadata, license, notes, and compatibility wording
+- [x] Restrict runtime artifacts to the current user
+- [x] Add a destructive local release smoke script for the settled CLI workflow
 - [x] Make startup failure-atomic and preserve schema-2 runtime identity for cleanup
 - [x] Add focused lifecycle regression tests for legacy state and failed startup cleanup
 - [x] Add opt-in doctor framebuffer capture check with signal-based image validation
