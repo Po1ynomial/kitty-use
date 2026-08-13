@@ -2,6 +2,7 @@ import os
 import shutil
 import signal
 import subprocess
+from subprocess import TimeoutExpired
 import time
 from pathlib import Path
 from typing import Any
@@ -46,6 +47,43 @@ def add_config_args(command: list[str], args: Any) -> None:
         command.extend(["--config", "NONE"])
 
 
+def terminate_process(process: subprocess.Popen[bytes]) -> None:
+    if process.poll() is not None:
+        return
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    try:
+        process.wait(timeout=2)
+    except TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            return
+        process.wait(timeout=2)
+
+
+def cleanup_failed_start(
+    socket: str,
+    process: subprocess.Popen[bytes] | None = None,
+    *,
+    pid: int | None = None,
+) -> None:
+    try:
+        kitty_to(socket, ["close-window", "--match", "all", "--ignore-no-match"], check=False)
+    except (OSError, CliError):
+        pass
+    if process is not None:
+        terminate_process(process)
+    elif pid is not None:
+        try:
+            os.killpg(pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            pass
+    cleanup_runtime_files()
+
+
 def start_panel_terminal(args: Any) -> dict[str, Any]:
     require_tool("kitten")
 
@@ -68,26 +106,31 @@ def start_panel_terminal(args: Any) -> dict[str, Any]:
     add_config_args(command, args)
     command.append(args.shell)
 
-    log_file = runtime_log_path.open("wb")
-    process = subprocess.Popen(
-        command,
-        cwd=str(Path(args.cwd).resolve()),
-        stdin=subprocess.DEVNULL,
-        stdout=log_file,
-        stderr=subprocess.STDOUT,
-        start_new_session=True,
-    )
-
-    wait_for_kitty(socket)
-    newest_window_id(socket)
-    state: dict[str, Any] = {
-        "pid": process.pid,
-        "socket": socket,
-        "started_at": time.time(),
-    }
-
-    time.sleep(DEFAULT_WAIT_SECONDS)
-    return state
+    process: subprocess.Popen[bytes] | None = None
+    try:
+        with runtime_log_path.open("wb") as log_file:
+            process = subprocess.Popen(
+                command,
+                cwd=str(Path(args.cwd).resolve()),
+                stdin=subprocess.DEVNULL,
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        wait_for_kitty(socket)
+        newest_window_id(socket)
+        state: dict[str, Any] = {
+            "pid": process.pid,
+            "socket": socket,
+            "started_at": time.time(),
+        }
+        time.sleep(DEFAULT_WAIT_SECONDS)
+        return state
+    except (OSError, CliError) as exc:
+        cleanup_failed_start(socket, process)
+        if isinstance(exc, CliError):
+            raise
+        raise CliError(f"Cannot start Kitty panel: {exc}") from exc
 
 
 def start_window_terminal(args: Any) -> dict[str, Any]:
@@ -110,58 +153,64 @@ def start_window_terminal(args: Any) -> dict[str, Any]:
     add_config_args(command, args)
     command.append(args.shell)
 
-    log_file = runtime_log_path.open("wb")
-    process = subprocess.Popen(
-        command,
-        cwd=str(Path(args.cwd).resolve()),
-        stdin=subprocess.DEVNULL,
-        stdout=log_file,
-        stderr=subprocess.STDOUT,
-        start_new_session=True,
-    )
-
-    wait_for_kitty(socket)
-    newest_window_id(socket)
-    launch = kitty_to(
-        socket,
-        [
-            "launch",
-            "--type=os-window",
-            "--cwd",
-            str(Path(args.cwd).resolve()),
-            "--title",
-            DEFAULT_WINDOW_TITLE,
-            "--os-window-title",
-            DEFAULT_WINDOW_TITLE,
-            args.shell,
-        ],
-    )
+    process: subprocess.Popen[bytes] | None = None
     try:
-        created_window_id = int(launch.stdout.strip())
-    except ValueError as exc:
-        raise CliError(f"Kitty did not report a created window id after launch: {launch.stdout!r}") from exc
+        with runtime_log_path.open("wb") as log_file:
+            process = subprocess.Popen(
+                command,
+                cwd=str(Path(args.cwd).resolve()),
+                stdin=subprocess.DEVNULL,
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        wait_for_kitty(socket)
+        newest_window_id(socket)
+        launch = kitty_to(
+            socket,
+            [
+                "launch",
+                "--type=os-window",
+                "--cwd",
+                str(Path(args.cwd).resolve()),
+                "--title",
+                DEFAULT_WINDOW_TITLE,
+                "--os-window-title",
+                DEFAULT_WINDOW_TITLE,
+                args.shell,
+            ],
+        )
+        try:
+            created_window_id = int(launch.stdout.strip())
+        except ValueError as exc:
+            raise CliError(f"Kitty did not report a created window id after launch: {launch.stdout!r}") from exc
 
-    kitty_to(
-        socket,
-        [
-            "resize-os-window",
-            "--match",
-            f"id:{created_window_id}",
-            "--unit=cells",
-            "--width",
-            str(args.cols),
-            "--height",
-            str(args.rows),
-        ],
-        check=False,
-    )
-    state: dict[str, Any] = {
-        "pid": process.pid,
-        "socket": socket,
-        "started_at": time.time(),
-    }
-    time.sleep(DEFAULT_WAIT_SECONDS)
-    return state
+        kitty_to(
+            socket,
+            [
+                "resize-os-window",
+                "--match",
+                f"id:{created_window_id}",
+                "--unit=cells",
+                "--width",
+                str(args.cols),
+                "--height",
+                str(args.rows),
+            ],
+            check=False,
+        )
+        state: dict[str, Any] = {
+            "pid": process.pid,
+            "socket": socket,
+            "started_at": time.time(),
+        }
+        time.sleep(DEFAULT_WAIT_SECONDS)
+        return state
+    except (OSError, CliError) as exc:
+        cleanup_failed_start(socket, process)
+        if isinstance(exc, CliError):
+            raise
+        raise CliError(f"Cannot start Kitty window: {exc}") from exc
 
 
 def start_daemon(args: Any) -> None:
@@ -183,7 +232,14 @@ def start_daemon(args: Any) -> None:
         stop_daemon(args, quiet=True)
 
     state = start_window_terminal(args) if args.visible else start_panel_terminal(args)
-    save_state(state)
+    try:
+        save_state(state)
+    except (OSError, CliError) as exc:
+        pid = state.get("pid")
+        cleanup_failed_start(state["socket"], pid=pid if isinstance(pid, int) else None)
+        if isinstance(exc, CliError):
+            raise
+        raise CliError(f"Cannot save Kitty runtime state: {exc}") from exc
     print_status("kitty-use started", state, running=True, as_json=args.json, verbose=False)
 
 

@@ -3,10 +3,11 @@
 ## Next
 
 - [ ] Add a lightweight smoke script for the settled CLI workflow
-- [ ] Add focused tests for send-script parsing and state validation
 
 ## Done
 
+- [x] Make startup failure-atomic and preserve schema-2 runtime identity for cleanup
+- [x] Add focused lifecycle regression tests for legacy state and failed startup cleanup
 - [x] Add opt-in doctor framebuffer capture check with signal-based image validation
 - [x] Reduce runtime state and make doctor explicitly non-capturing
 - [x] Validate placement-free hidden panel framebuffer capture

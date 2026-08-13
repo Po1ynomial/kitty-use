@@ -9,7 +9,7 @@ from kitty_use.doctor_capture import run_capture_check
 from kitty_use.errors import CliError
 from kitty_use.kitty import controller_running, current_context, load_kitty_tree
 from kitty_use.process import short_command_output
-from kitty_use.state import runtime_dir, state_path, validate_state_schema
+from kitty_use.state import migrate_legacy_state, runtime_dir, state_path, validate_state_schema
 
 
 def tool_version(tool: str, path: str) -> str | None:
@@ -85,11 +85,18 @@ def doctor(args: Any) -> None:
         emit("error", "contents", "not clean", [f"unknown file: {name}" for name in unknown])
     elif state_file.exists():
         try:
-            loaded = json.loads(state_file.read_text())
+            raw_state = json.loads(state_file.read_text())
+            loaded = migrate_legacy_state(raw_state)
             state = validate_state_schema(loaded, state_file)
             extra = [name for name in entries if name != "state.json"]
             detail = "recognized runtime files present" if extra else "only state.json present"
-            emit("ok", "state schema", f"valid schema_version={STATE_SCHEMA_VERSION}", [detail])
+            raw_version = raw_state.get("schema_version") if isinstance(raw_state, dict) else None
+            schema_value = (
+                f"compatible legacy schema_version={raw_version}"
+                if raw_version != STATE_SCHEMA_VERSION
+                else f"valid schema_version={STATE_SCHEMA_VERSION}"
+            )
+            emit("ok", "state schema", schema_value, [detail])
         except (OSError, json.JSONDecodeError, CliError) as exc:
             emit("error", "state schema", "invalid", [str(exc)])
     elif entries:
@@ -98,7 +105,9 @@ def doctor(args: Any) -> None:
         emit("ok", "contents", "empty")
 
     if state:
-        if controller_running(state):
+        if not tool_paths.get("kitten"):
+            emit("warn", "daemon", "not checked", ["kitten is not available for the reachability check"])
+        elif controller_running(state):
             emit("ok", "daemon", "running")
             socket = state.get("socket")
             if isinstance(socket, str):

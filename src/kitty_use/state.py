@@ -4,7 +4,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from kitty_use.constants import APP_NAME, STATE_SCHEMA_VERSION
+from kitty_use.constants import APP_NAME, LEGACY_STATE_SCHEMA_VERSION, STATE_SCHEMA_VERSION
 from kitty_use.errors import CliError
 from kitty_use.values import is_number, is_plain_int
 
@@ -28,6 +28,21 @@ def socket_path() -> Path:
 
 def log_path() -> Path:
     return runtime_dir() / "kitty.log"
+
+
+def minimal_runtime_state(state: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "schema_version": STATE_SCHEMA_VERSION,
+        "pid": state.get("pid"),
+        "socket": state.get("socket"),
+        "started_at": state.get("started_at"),
+    }
+
+
+def migrate_legacy_state(state: Any) -> Any:
+    if isinstance(state, dict) and state.get("schema_version") == LEGACY_STATE_SCHEMA_VERSION:
+        return minimal_runtime_state(state)
+    return state
 
 
 def validate_state_schema(state: Any, path: Path | None = None) -> dict[str, Any]:
@@ -58,7 +73,7 @@ def load_state() -> dict[str, Any]:
     if not path.exists():
         return {}
     try:
-        state = json.loads(path.read_text())
+        state = migrate_legacy_state(json.loads(path.read_text()))
         return validate_state_schema(state, path)
     except (OSError, json.JSONDecodeError) as exc:
         raise CliError(

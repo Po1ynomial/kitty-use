@@ -1,7 +1,7 @@
 [project]
 name = "kitty-use"
 version = "0.1.0"
-description = "Prototype CLI harness for driving Kitty and capturing rendered TUI state"
+description = "CLI tool for driving Kitty and capturing rendered terminal state"
 readme = "README.md"
 authors = [{ name = "Po1ynomial", email = "polynomial1@foxmail.com" }]
 requires-python = ">=3.14"
@@ -11,5 +11,5 @@ dependencies = []
 kitty-use = "kitty_use:main"
 
 [build-system]
-requires = ["uv_build>=0.11.33,<0.12.0"]
+requires = ["uv_build>=0.12.2,<0.13.0"]
 build-backend = "uv_build"

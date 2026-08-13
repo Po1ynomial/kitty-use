@@ -1,3 +1,4 @@
+import math
 import sys
 import time
 from pathlib import Path
@@ -95,10 +96,10 @@ def wait_for_shell_idle(
     timeout: float,
     interval: float,
 ) -> int | None:
-    if timeout < 0:
-        raise CliError("timeout must be non-negative")
-    if interval <= 0:
-        raise CliError("interval must be positive")
+    if not math.isfinite(timeout) or timeout < 0:
+        raise CliError("timeout must be a finite non-negative number")
+    if not math.isfinite(interval) or interval <= 0:
+        raise CliError("interval must be a finite positive number")
 
     deadline = time.monotonic() + timeout
     earliest_completion = time.monotonic() + min(0.2, timeout)

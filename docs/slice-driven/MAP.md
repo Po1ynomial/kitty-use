@@ -26,13 +26,15 @@
 - `kitty-use wait` supports `seconds`, `text`, `gone`, and `stable`; `stable` is only a visible-screen settling heuristic, not command completion.
 - `kitty-use screenshot FILE.png` writes an opaque PNG of the current Kitty OS window from Kitty's rendered framebuffer using Kitty's PNG encoder, flattening transparent pixels over the terminal background; it does not require macOS `screencapture`, Screen Recording, Accessibility, focus, or window visibility.
 - `kitty-use get-text` and `get-ansi` write the current visible screen from Kitty's current window to stdout by default or to a file with `-o`.
-- Commands derive current Kitty OS window/tab/window metadata live from `kitten @ ls`; runtime state keeps only schema version, pid, socket, and start time. Runtime logs use the fixed `kitty.log` path.
+- Commands derive current Kitty OS window/tab/window metadata live from `kitten @ ls`; runtime state keeps only schema version, pid, socket, and start time. Schema-2 state is reduced to that identity so old instances can still be stopped. Runtime logs use the fixed `kitty.log` path.
+- Failed starts close the partial Kitty instance, terminate its process group, and remove partial runtime files before returning an error.
 - `kitty-use status` is human-readable by default; `--json` returns live operational fields, and `--verbose` adds sanitized Kitty instance hierarchy details with active/focused markers.
 - `kitty-use doctor` verifies tools, runtime state, and live daemon reachability without taking a screenshot. `doctor --capture` launches a temporary isolated fixed-size hidden panel and validates PNG structure, opacity, and broad truecolor render signals through the real capture path; it does not use golden-image matching or normal runtime state.
 
 ## Checks
 
-- `uv run python -m compileall src`
+- `uv run python -m unittest discover -s tests -v` — focused critical lifecycle regressions
+- `uv run python -m compileall src tests`
 - `uv run kitty-use doctor`
 - `uv run kitty-use doctor --capture`
 - `uv run kitty-use start --restart --isolated --cols 80 --rows 24`
